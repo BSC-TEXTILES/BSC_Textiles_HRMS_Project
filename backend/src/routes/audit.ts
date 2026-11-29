@@ -8,7 +8,7 @@ router.use(authenticate);
 
 router.get(['/', '/logs'], authorize('VIEW_SENSITIVE_DATA'), async (req: AuthRequest, res) => {
   try {
-    const { locationId, userId, action, entityType, startDate, endDate, page = 1, limit = 50 } = req.query;
+    const { locationId, userId, action, entityType, entityId, startDate, endDate, page = 1, limit = 50 } = req.query;
     const skip = (Number(page) - 1) * Number(limit);
     
     const scopedLocId = getScopedLocationId(req.user, locationId);
@@ -17,6 +17,7 @@ router.get(['/', '/logs'], authorize('VIEW_SENSITIVE_DATA'), async (req: AuthReq
     if (userId) where.userId = userId;
     if (action) where.action = action;
     if (entityType) where.entityType = entityType;
+    if (entityId) where.entityId = String(entityId);
     if (startDate || endDate) {
       where.createdAt = {};
       if (startDate) where.createdAt.gte = new Date(String(startDate));

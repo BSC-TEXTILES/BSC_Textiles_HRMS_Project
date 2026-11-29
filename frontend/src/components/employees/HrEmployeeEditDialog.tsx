@@ -107,7 +107,7 @@ function buildInitialState(emp: any): FormState {
     alternatePhone: emp?.alternatePhone || '',
     emergencyContactName: emp?.emergencyContactName || '',
     emergencyContactNumber: emp?.emergencyContactNumber || '',
-    gender: emp?.gender || '',
+    gender: emp?.gender ? String(emp.gender).toLowerCase() : '',
     dateOfBirth: toDateInput(emp?.dateOfBirth),
     locationId: emp?.locationId || '',
     departmentId: emp?.departmentId || '',
@@ -439,9 +439,9 @@ export function HrEmployeeEditDialog({
               onChange={(e) => update('gender', e.target.value)}
               options={[
                 { value: '', label: 'Not recorded' },
-                { value: 'MALE', label: 'Male' },
-                { value: 'FEMALE', label: 'Female' },
-                { value: 'OTHER', label: 'Other' },
+                { value: 'male', label: 'Male' },
+                { value: 'female', label: 'Female' },
+                { value: 'other', label: 'Other' },
               ]}
             />
             <Input label="Date of birth" type="date" value={form.dateOfBirth} onChange={(e) => update('dateOfBirth', e.target.value)} />

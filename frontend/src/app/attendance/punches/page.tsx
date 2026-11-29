@@ -823,7 +823,39 @@ export default function BiometricPunchesPage() {
               {/* Footer */}
               <div className="px-6 py-3.5 bg-slate-50 dark:bg-slate-900/80 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <button
-                  onClick={() => toast.success('Biometric certificate copied to clipboard')}
+                  onClick={() => {
+                    // Download exactly the stored attendance row shown in this dialog.
+                    const p = selectedPunch;
+                    const record = {
+                      exportedAt: new Date().toISOString(),
+                      attendanceId: p.id ?? null,
+                      attendanceDate: p.attendanceDate ?? null,
+                      employee: p.employee
+                        ? { id: p.employee.id, employeeCode: p.employee.employeeCode, fullName: p.employee.fullName }
+                        : null,
+                      location: p.location ? { id: p.location.id, code: p.location.code, name: p.location.name } : null,
+                      actualLogin: p.actualLogin ?? null,
+                      actualLogout: p.actualLogout ?? null,
+                      status: p.status ?? null,
+                      device: { name: p.deviceName ?? null, serialNumber: p.serialNumber ?? null },
+                      verifyMethod: p.verifyMethod ?? null,
+                      faceVerified: p.faceVerified ?? null,
+                      faceMatchPercentage: p.faceMatchPercentage ?? null,
+                      earlyLoginIncentive: p.earlyLoginIncentive ?? null,
+                      lateLoginPenalty: p.lateLoginPenalty ?? null,
+                    };
+                    const url = URL.createObjectURL(
+                      new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' })
+                    );
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `attendance_record_${p.employee?.employeeCode || 'employee'}_${String(p.attendanceDate || '').slice(0, 10) || p.id}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                    toast.success('Attendance audit record downloaded.');
+                  }}
                   className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors"
                 >
                   <FileText className="w-3.5 h-3.5" />

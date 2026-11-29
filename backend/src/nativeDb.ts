@@ -719,7 +719,7 @@ function applySelect(row: any, select: any): any {
 
 const tableColumnsCache = new Map<string, Set<string>>();
 
-async function getTableColumns(tableName: string, client: any): Promise<Set<string>> {
+export async function getTableColumns(tableName: string, client: any): Promise<Set<string>> {
   if (tableColumnsCache.has(tableName)) {
     return tableColumnsCache.get(tableName)!;
   }

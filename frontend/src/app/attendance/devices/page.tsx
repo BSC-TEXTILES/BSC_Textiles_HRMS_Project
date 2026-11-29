@@ -1118,6 +1118,7 @@ export default function BiometricDeviceConsole() {
         let pulledTotal = 0;
         let insertedTotal = 0;
         let skippedTotal = 0;
+        const failedDevices: string[] = [];
         for (const dev of targetDevices) {
           try {
             const { data } = await api.post(`/devices/${dev.deviceId}/sync`);
@@ -1126,9 +1127,17 @@ export default function BiometricDeviceConsole() {
             skippedTotal += data.result?.recordsSkipped ?? 0;
           } catch (e: any) {
             console.warn(`Sync failed for ${dev.name}`, e?.message);
+            failedDevices.push(dev.name || dev.deviceId);
           }
         }
-        toast.success(`Sync finished: Pulled ${pulledTotal}, stored ${insertedTotal}, ${skippedTotal} already present.`);
+        const summary = `Pulled ${pulledTotal}, stored ${insertedTotal}, ${skippedTotal} already present.`;
+        if (failedDevices.length === 0) {
+          toast.success(`Sync finished: ${summary}`);
+        } else if (failedDevices.length === targetDevices.length) {
+          toast.error(`Sync failed on every device (${failedDevices.join(', ')}). Check device connectivity.`);
+        } else {
+          toast.error(`Sync partly failed on ${failedDevices.join(', ')}. Others: ${summary}`);
+        }
       }
       void fetchDavReport();
       void fetchStatuses();

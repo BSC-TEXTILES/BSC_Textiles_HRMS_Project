@@ -59,18 +59,67 @@ export default function AttendanceBreaksPage() {
   }, []);
 
   // Fetch all breaks from backend
-  const fetchBreaks = useCallback(async () => {
+  /** Loads break records; resolves to the number loaded, or null on failure. */
+  const fetchBreaks = useCallback(async (): Promise<number | null> => {
     try {
       setLoading(true);
       const res = await api.get('/breaks?limit=200');
-      setAllBreaks(res.data?.breaks || []);
+      const rows = res.data?.breaks || [];
+      setAllBreaks(rows);
+      return rows.length;
     } catch (e) {
       console.error('Failed to load breaks:', e);
       toast.error('Failed to load break telemetry');
+      return null;
     } finally {
       setLoading(false);
     }
   }, []);
+
+  /** CSV of the loaded break records, honouring the type/status filters. */
+  const exportAuditReport = () => {
+    const rows = allBreaks.filter(
+      (b) =>
+        (!filterType || b.breakType === filterType) &&
+        (!filterStatus || b.status === filterStatus)
+    );
+    if (rows.length === 0) {
+      toast.error('No break records match the current filters.');
+      return;
+    }
+    const esc = (v: unknown) => {
+      const text = v === null || v === undefined ? '' : String(v);
+      const safe = /^[=+\-@]/.test(text) ? `'${text}` : text;
+      return `"${safe.replace(/"/g, '""')}"`;
+    };
+    const header = ['Date', 'Employee Code', 'Employee', 'Break Type', 'Start', 'End', 'Allowed (min)', 'Actual (min)', 'Excess (min)', 'Status'];
+    const lines = rows.map((b) =>
+      [
+        String(b.breakDate || '').slice(0, 10),
+        b.employee?.employeeCode,
+        b.employee?.fullName,
+        b.breakType,
+        b.startTime ? new Date(b.startTime).toLocaleString('en-IN') : '',
+        b.endTime ? new Date(b.endTime).toLocaleString('en-IN') : '',
+        b.allowedDuration,
+        b.actualDuration,
+        b.excessDuration,
+        b.status,
+      ]
+        .map(esc)
+        .join(',')
+    );
+    const csv = '﻿' + [header.map(esc).join(','), ...lines].join('\r\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `break_audit_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${rows.length} break records.`);
+  };
 
   useEffect(() => {
     fetchBreaks();
@@ -200,17 +249,17 @@ export default function AttendanceBreaksPage() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                toast.success('Break policies synchronized across all store terminals!');
-                fetchBreaks();
+              onClick={async () => {
+                const count = await fetchBreaks();
+                if (count !== null) toast.success(`Break records refreshed (${count} loaded).`);
               }}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-xs hover:bg-slate-50 dark:hover:bg-slate-700 transition-all text-xs font-semibold cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px] text-slate-400">sync</span>
-              <span>Sync Rules</span>
+              <span>Refresh Data</span>
             </button>
             <button
-              onClick={() => toast.success('Break audit report generated!')}
+              onClick={exportAuditReport}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0b1c30] text-white shadow-sm hover:bg-slate-800 transition-all text-xs font-bold cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">summarize</span>
@@ -644,7 +693,9 @@ export default function AttendanceBreaksPage() {
           filterType={filterType}
           filterStatus={filterStatus}
           onApplyPageFilter={() => {}}
-          onRefresh={fetchBreaks}
+          onRefresh={async () => {
+            await fetchBreaks();
+          }}
           triggerRef={activeTriggerRef}
         />
       </div>

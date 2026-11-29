@@ -115,6 +115,23 @@ const FIELD_TO_GROUP: Record<string, FieldGroup> = {
   emergencyContactNumber: 'personal',
   photoReference: 'personal',
   remarks: 'personal',
+  // Legacy alias names accepted by PUT /employees/:id. Each maps to the same
+  // group as the column it is written to, so aliases cannot bypass the matrix.
+  bankAccountNumber: 'identityDocuments',
+  dailyRate: 'compensation',
+  salary: 'compensation',
+  address: 'personal',
+  addressLine1: 'personal',
+  emergencyContactPhone: 'personal',
+  emergencyContactRelation: 'personal',
+  emergencyContact: 'personal',
+  previousCompany: 'personal',
+  previousExperienceYears: 'personal',
+  photoUrl: 'personal',
+  reportingManager: 'assignment',
+  manager: 'assignment',
+  hrManager: 'assignment',
+  weeklyOff: 'assignment',
 };
 
 /** Fields an employee may maintain on their own record. */
@@ -128,6 +145,12 @@ const SELF_EDITABLE: readonly string[] = [
   'pincode',
   'emergencyContactName',
   'emergencyContactNumber',
+  // aliases of the self-editable columns above
+  'address',
+  'addressLine1',
+  'emergencyContactPhone',
+  'emergencyContactRelation',
+  'emergencyContact',
 ];
 
 /** Operational fields a store/floor/department manager may set for their own staff. */
@@ -154,6 +177,12 @@ const MANAGER_EDITABLE: readonly string[] = [
   'emergencyContactName',
   'emergencyContactNumber',
   'remarks',
+  // aliases of the manager-editable columns above
+  'address',
+  'addressLine1',
+  'emergencyContactPhone',
+  'emergencyContactRelation',
+  'emergencyContact',
 ];
 
 const MANAGER_ROLES = new Set(['LOCATION_MANAGER', 'FLOOR_MANAGER', 'DEPARTMENT_MANAGER', 'TEAM_LEAD']);

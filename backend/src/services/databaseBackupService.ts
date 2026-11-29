@@ -149,6 +149,17 @@ export class DatabaseBackupService {
   }
 
   /**
+   * Absolute path of an existing backup file, or null. Only names produced by
+   * this service are accepted, so a request cannot address other files.
+   */
+  public static resolveBackupFile(backupId: string, format: 'json' | 'sql'): string | null {
+    if (!/^backup_[A-Za-z0-9_-]+$/.test(backupId)) return null;
+    this.ensureBackupDir();
+    const filePath = path.join(this.backupDir, `${backupId}.${format}`);
+    return fs.existsSync(filePath) ? filePath : null;
+  }
+
+  /**
    * List recent available backups
    */
   public static listBackups(): Array<{ backupId: string; fileName: string; sizeBytes: number; createdAt: string }> {

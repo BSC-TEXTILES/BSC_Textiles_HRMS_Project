@@ -9,9 +9,29 @@ export const validate = (schema: z.ZodSchema) => {
         query: req.query,
         params: req.params,
       });
-      if (data?.body !== undefined) req.body = data.body;
-      if (data?.query !== undefined) req.query = data.query;
-      if (data?.params !== undefined) req.params = data.params;
+      if (data?.body !== undefined) {
+        req.body = typeof req.body === 'object' && req.body !== null
+          ? { ...req.body, ...data.body }
+          : data.body;
+      }
+      if (data?.query !== undefined) {
+        try {
+          req.query = typeof req.query === 'object' && req.query !== null
+            ? { ...req.query, ...data.query }
+            : data.query;
+        } catch {
+          Object.assign(req.query, data.query);
+        }
+      }
+      if (data?.params !== undefined) {
+        try {
+          req.params = typeof req.params === 'object' && req.params !== null
+            ? { ...req.params, ...data.params }
+            : data.params;
+        } catch {
+          Object.assign(req.params, data.params);
+        }
+      }
       next();
     } catch (error: any) {
       if (error instanceof z.ZodError) {

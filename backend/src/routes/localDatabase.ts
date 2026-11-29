@@ -12,6 +12,11 @@ import path from 'node:path';
 import os from 'node:os';
 
 const router = Router();
+
+/** Directory that holds SQLite hot backups; all backup I/O is confined to it. */
+function sqliteBackupDir(): string {
+  return path.join(sqliteEngine.getDataDirectory(), '..', 'backups');
+}
 router.use(authenticate);
 
 /**
@@ -69,17 +74,14 @@ router.get('/database-info', authorize('VIEW'), async (req: AuthRequest, res) =>
  */
 router.post('/backup', authorize('EDIT'), async (req: AuthRequest, res) => {
   try {
-    const { destinationPath } = req.body;
-    let targetPath = destinationPath;
-
-    if (!targetPath) {
-      const backupDir = path.join(sqliteEngine.getDataDirectory(), '..', 'backups');
-      if (!fs.existsSync(backupDir)) {
-        fs.mkdirSync(backupDir, { recursive: true });
-      }
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-      targetPath = path.join(backupDir, `bsc_textiles_backup_${timestamp}.db`);
+    // Backups are always written inside the backup directory. A caller-supplied
+    // `destinationPath` previously allowed writing a file anywhere on the server.
+    const backupDir = sqliteBackupDir();
+    if (!fs.existsSync(backupDir)) {
+      fs.mkdirSync(backupDir, { recursive: true });
     }
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const targetPath = path.join(backupDir, `bsc_textiles_backup_${timestamp}.db`);
 
     const result = await sqliteEngine.backup(targetPath);
 
@@ -103,7 +105,7 @@ router.post('/backup', authorize('EDIT'), async (req: AuthRequest, res) => {
  */
 router.get('/backups', authorize('VIEW'), async (req: AuthRequest, res) => {
   try {
-    const backupDir = path.join(sqliteEngine.getDataDirectory(), '..', 'backups');
+    const backupDir = sqliteBackupDir();
     if (!fs.existsSync(backupDir)) {
       return res.json({ success: true, backups: [] });
     }
@@ -135,11 +137,14 @@ router.get('/backups', authorize('VIEW'), async (req: AuthRequest, res) => {
 router.post('/restore', authorize('SUPER_ADMIN'), async (req: AuthRequest, res) => {
   try {
     const { backupPath } = req.body;
-    if (!backupPath || !fs.existsSync(backupPath)) {
-      return res.status(400).json({ success: false, error: 'Valid backup file path is required' });
+    // Only files inside the backup directory may be restored from.
+    const backupDir = path.resolve(sqliteBackupDir());
+    const resolved = typeof backupPath === 'string' ? path.resolve(backupDir, backupPath) : '';
+    if (!resolved || !resolved.startsWith(backupDir + path.sep) || !fs.existsSync(resolved)) {
+      return res.status(400).json({ success: false, error: 'A backup file from the backups directory is required' });
     }
 
-    const result = await sqliteEngine.restore(backupPath);
+    const result = await sqliteEngine.restore(resolved);
     res.json(result);
   } catch (err: any) {
     console.error('Error in /system/restore:', err);

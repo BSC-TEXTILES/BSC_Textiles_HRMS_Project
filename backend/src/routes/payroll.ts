@@ -16,6 +16,30 @@ function isHrOrAdmin(role?: string): boolean {
   return ['SUPER_ADMIN', 'ADMIN', 'HR', 'HR_MANAGER', 'HR_EXECUTIVE', 'PAYROLL_MANAGER'].includes(role);
 }
 
+/**
+ * Single access rule for any payslip fetched by id (view, PDF, finalize, email).
+ * HR/payroll roles are confined to their own location unless SUPER_ADMIN (same
+ * scoping as GET /payslips); everyone else may only open their own payslip —
+ * an account with no linked employee therefore gets nothing.
+ */
+function payslipAccessError(
+  user: AuthRequest['user'],
+  ownerEmployeeId: string | null | undefined,
+  ownerLocationId: string | null | undefined
+): string | null {
+  if (!user) return 'Authentication required';
+  if (isHrOrAdmin(user.role)) {
+    if (user.role !== 'SUPER_ADMIN' && user.locationId && ownerLocationId && ownerLocationId !== user.locationId) {
+      return 'Access denied: Payslip belongs to another store hub';
+    }
+    return null;
+  }
+  if (!user.employeeId || !ownerEmployeeId || ownerEmployeeId !== user.employeeId) {
+    return 'Access denied: You can only view your own payslips';
+  }
+  return null;
+}
+
 // -------------------------------------------------------------
 // 1. GET /api/payroll/runs (List payroll cycles)
 // -------------------------------------------------------------
@@ -1533,7 +1557,7 @@ router.get('/payslip/:itemId', async (req: AuthRequest, res) => {
       SELECT 
         pi.*,
         pr.periodStart, pr.periodEnd, pr.status AS runStatus,
-        e.employeeCode, e.fullName, e.designation, e.email, e.phone,
+        e.employeeCode, e.fullName, e.designation, e.email, e.phone, e.locationId AS ownerLocationId,
         COALESCE(e.pfNo, '') AS pfNo,
         COALESCE(e.esiNo, '') AS esiNo,
         COALESCE(e.uanNo, '') AS uanNo,
@@ -1566,16 +1590,8 @@ router.get('/payslip/:itemId', async (req: AuthRequest, res) => {
 
     const payslip = rows[0];
 
-    // RBAC IDOR check: Employees can only view their own payslip
-    if (!isHrOrAdmin(req.user?.role)) {
-      if (req.user?.employeeId && payslip.employeeId !== req.user.employeeId) {
-        return res.status(403).json({ error: 'Access denied: You can only view your personal payslips' });
-      }
-    } else if (req.user?.role !== 'SUPER_ADMIN' && req.user?.locationId) {
-      if (payslip.locationId && payslip.locationId !== req.user.locationId) {
-        return res.status(403).json({ error: 'Access denied: Payslip belongs to another store hub' });
-      }
-    }
+    const accessError = payslipAccessError(req.user, payslip.employeeId, payslip.ownerLocationId);
+    if (accessError) return res.status(403).json({ error: accessError });
 
     // Parse JSON
     payslip.calculationDetails = safeJsonParse(payslip.calculationDetails, {});
@@ -1742,7 +1758,7 @@ router.post('/payslip/:itemId/finalize', async (req: AuthRequest, res) => {
       SELECT 
         pi.*,
         pr.periodStart, pr.periodEnd,
-        e.employeeCode, e.fullName, e.designation, e.email,
+        e.employeeCode, e.fullName, e.designation, e.email, e.locationId AS ownerLocationId,
         NULL AS pan, NULL AS uan, NULL AS bankAccount,
         l.name AS locationName,
         d.name AS departmentName
@@ -1756,6 +1772,9 @@ router.post('/payslip/:itemId/finalize', async (req: AuthRequest, res) => {
 
     if (!rows.length) return res.status(404).json({ error: 'Payslip not found' });
     const p = rows[0];
+
+    const accessError = payslipAccessError(req.user, p.employeeId, p.ownerLocationId);
+    if (accessError) return res.status(403).json({ error: accessError });
 
     // Mark Finalized
     await pool.query(`
@@ -1832,7 +1851,7 @@ router.post('/payslip/:itemId/email', async (req: AuthRequest, res) => {
       SELECT 
         pi.*,
         pr.periodStart, pr.periodEnd,
-        e.employeeCode, e.fullName, e.designation, e.email,
+        e.employeeCode, e.fullName, e.designation, e.email, e.locationId AS ownerLocationId,
         NULL AS pan, NULL AS uan, NULL AS bankAccount,
         l.name AS locationName,
         d.name AS departmentName
@@ -1846,6 +1865,9 @@ router.post('/payslip/:itemId/email', async (req: AuthRequest, res) => {
 
     if (!rows.length) return res.status(404).json({ error: 'Payslip not found' });
     const p = rows[0];
+
+    const accessError = payslipAccessError(req.user, p.employeeId, p.ownerLocationId);
+    if (accessError) return res.status(403).json({ error: accessError });
 
     const pdfData: PayslipPdfData = {
       id: p.id,
@@ -1904,7 +1926,7 @@ router.get('/payslip/:itemId/pdf', async (req: AuthRequest, res) => {
       SELECT 
         pi.*,
         pr.periodStart, pr.periodEnd,
-        e.employeeCode, e.fullName, e.designation, e.email,
+        e.employeeCode, e.fullName, e.designation, e.email, e.locationId AS ownerLocationId,
         COALESCE(e.pfNo, '') AS pfNo,
         COALESCE(e.esiNo, '') AS esiNo,
         COALESCE(e.uanNo, '') AS uanNo,
@@ -1934,12 +1956,8 @@ router.get('/payslip/:itemId/pdf', async (req: AuthRequest, res) => {
     if (!rows.length) return res.status(404).json({ error: 'Payslip not found' });
     const p = rows[0];
 
-    // RBAC IDOR check: Employees can only download their own payslip
-    if (!isHrOrAdmin(req.user?.role)) {
-      if (req.user?.employeeId && p.employeeId !== req.user.employeeId) {
-        return res.status(403).json({ error: 'Access denied: You can only download your own payslip' });
-      }
-    }
+    const accessError = payslipAccessError(req.user, p.employeeId, p.ownerLocationId);
+    if (accessError) return res.status(403).json({ error: accessError });
 
     let settings: any = {
       companyName: 'BSC Textiles Private Limited',
@@ -2397,7 +2415,7 @@ router.get('/payslips/my-slips', async (req: AuthRequest, res) => {
              l.name as location_name, d.name as department_name
       FROM payroll_items pi
       JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
-      JOIN employee e ON pi.employee_id = e.id
+      JOIN employees e ON pi.employee_id = e.id
       LEFT JOIN location l ON e.location_id = l.id
       LEFT JOIN department d ON e.department_id = d.id
       WHERE pi.employee_id = ?
@@ -2422,7 +2440,7 @@ router.get('/payslips/:id/pdf', async (req: AuthRequest, res) => {
       SELECT 
         pi.*,
         pr.periodStart, pr.periodEnd,
-        e.employeeCode, e.fullName, e.designation, e.email,
+        e.employeeCode, e.fullName, e.designation, e.email, e.locationId AS ownerLocationId,
         COALESCE(e.pfNo, '') AS pfNo,
         COALESCE(e.esiNo, '') AS esiNo,
         COALESCE(e.uanNo, '') AS uanNo,
@@ -2457,7 +2475,7 @@ router.get('/payslips/:id/pdf', async (req: AuthRequest, res) => {
                l.name as locationName, d.name as departmentName
         FROM payroll_items pi
         JOIN payroll_runs pr ON pi.payroll_run_id = pr.id
-        JOIN employee e ON pi.employee_id = e.id
+        JOIN employees e ON pi.employee_id = e.id
         LEFT JOIN location l ON e.location_id = l.id
         LEFT JOIN department d ON e.department_id = d.id
         WHERE pi.id = ?
@@ -2471,13 +2489,10 @@ router.get('/payslips/:id/pdf', async (req: AuthRequest, res) => {
 
     const p = rows[0];
 
-    // IDOR verification
-    if (req.user?.role === 'EMPLOYEE' || req.user?.role === 'SALES_EMPLOYEE') {
-      const empId = p.employeeId || p.employee_id;
-      if (empId !== req.user?.employeeId) {
-        return res.status(403).json({ error: 'Forbidden: You are not authorized to view another employee payslip' });
-      }
-    }
+    // IDOR verification (previously only EMPLOYEE/SALES_EMPLOYEE were checked,
+    // so any other non-HR role could download any payslip by id)
+    const accessError = payslipAccessError(req.user, p.employeeId || p.employee_id, p.ownerLocationId);
+    if (accessError) return res.status(403).json({ error: accessError });
 
     const [settingsRows]: any = await pool.query(`SELECT * FROM payroll_settings LIMIT 1`);
     const settings = settingsRows[0] || {};

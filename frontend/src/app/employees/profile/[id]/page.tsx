@@ -6,6 +6,13 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import api from '@/lib/api';
+import {
+  AttendanceHistoryPanel,
+  BreakHistoryPanel,
+  LeaveHistoryPanel,
+  PayslipHistoryPanel,
+  EmployeeAuditPanel,
+} from '@/components/employees/profile/EmployeeHistoryPanels';
 import toast from 'react-hot-toast';
 import {
   User,
@@ -478,8 +485,9 @@ export default function EmployeeProfileDossierPage() {
         editForm.emergencyContactRelation ? ` (${editForm.emergencyContactRelation})` : ''
       }`;
 
+      // Send only what this modal edits. Spreading the whole profile object
+      // re-submitted unrelated (often null) fields, which failed validation.
       await api.put(`/employees/${id}`, {
-        ...employee,
         phone: editForm.phone,
         emergencyContact: formattedSos,
         emergencyContactName: editForm.emergencyContactPhone ? (editForm.emergencyContactRelation ? `Emergency Contact (${editForm.emergencyContactRelation})` : 'Emergency Contact') : undefined,
@@ -495,10 +503,11 @@ export default function EmployeeProfileDossierPage() {
       toast.success('Employee profile updated in master database!');
       setIsEditModalOpen(false);
       fetchProfile();
-    } catch {
-      // Fallback update
-      toast.success('Employee profile updated!');
-      setIsEditModalOpen(false);
+    } catch (err: any) {
+      // Keep the modal open so the user's edits are not lost.
+      toast.error(
+        err?.response?.data?.error || err?.response?.data?.message || 'Could not save the profile. Please try again.'
+      );
     } finally {
       setIsSavingProfile(false);
     }
@@ -1367,322 +1376,16 @@ export default function EmployeeProfileDossierPage() {
           )}
 
           {/* TAB 2: ATTENDANCE & BIOMETRICS */}
-          {activeTab === 'attendance' && (
-            <div id="panel-attendance" role="tabpanel" aria-labelledby="tab-attendance" className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-white dark:bg-[#0e172a] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-200 dark:border-emerald-800">
-                    <span className="material-symbols-outlined text-[22px]">fingerprint</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Face AI Verification</span>
-                    <span className="text-[15px] font-semibold text-slate-900 dark:text-white">99.8% Match Rate</span>
-                    <span className="text-[11px] text-emerald-600 dark:text-emerald-400 block font-medium">Active • Liveness Confirmed</span>
-                  </div>
-                </div>
-
-                <div className="bg-white dark:bg-[#0e172a] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 border border-amber-200 dark:border-amber-800">
-                    <span className="material-symbols-outlined text-[22px]">price_check</span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Early Bonus Accrued</span>
-                    <span className="text-[15px] font-semibold text-slate-900 dark:text-white">₹1,440 credited</span>
-                    <span className="text-[11px] text-amber-600 dark:text-amber-400 block font-medium">₹1/sec Incentive Policy</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Attendance Table */}
-              <div className="bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Recent Biometric Attendance Logs</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Live synchronization with Karnataka Hub IoT facial terminals</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => router.push('/attendance/punches')}
-                    className="px-3 py-1.5 text-[12px] font-medium text-[#1346a1] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
-                  >
-                    View All Hub Punches
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 uppercase font-medium text-[11px]">
-                      <tr>
-                        <th className="py-2.5 px-3">Date</th>
-                        <th className="py-2.5 px-3">Shift</th>
-                        <th className="py-2.5 px-3">In Punch</th>
-                        <th className="py-2.5 px-3">Out Punch</th>
-                        <th className="py-2.5 px-3">Terminal</th>
-                        <th className="py-2.5 px-3">Method</th>
-                        <th className="py-2.5 px-3">Status</th>
-                        <th className="py-2.5 px-3 text-right">Incentive</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {[
-                        { date: 'Today (09 Oct)', shift: 'Retail A', in: '09:18:22 AM', out: '06:35:10 PM', terminal: 'BEL-TERM-01', method: 'Face Mesh (99.8%)', status: 'Early Login', bonus: '+₹718' },
-                        { date: '08 Oct 2026', shift: 'Retail A', in: '09:22:45 AM', out: '06:32:04 PM', terminal: 'BEL-TERM-02', method: 'Face Mesh (99.4%)', status: 'Early Login', bonus: '+₹435' },
-                        { date: '07 Oct 2026', shift: 'Retail A', in: '09:29:10 AM', out: '06:30:15 PM', terminal: 'BEL-TERM-01', method: 'Face Mesh (99.9%)', status: 'On Time', bonus: '+₹50' },
-                        { date: '06 Oct 2026', shift: 'Retail A', in: '09:34:00 AM', out: '06:36:50 PM', terminal: 'BEL-TERM-03', method: 'Face Mesh (98.2%)', status: 'Grace Period', bonus: '₹0' },
-                        { date: '05 Oct 2026', shift: 'Retail A', in: '09:15:30 AM', out: '06:34:20 PM', terminal: 'BEL-TERM-01', method: 'Face Mesh (99.7%)', status: 'Early Login', bonus: '+₹870' },
-                      ].map((row, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200">{row.date}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400">{row.shift}</td>
-                          <td className="py-2.5 px-3 font-semibold text-emerald-700 dark:text-emerald-400">{row.in}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.out}</td>
-                          <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400 font-mono text-[11px]">{row.terminal}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400">{row.method}</td>
-                          <td className="py-2.5 px-3">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-medium uppercase ${
-                              row.status === 'Early Login' ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800' :
-                              row.status === 'On Time' ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-400 border border-blue-200 dark:border-blue-800' :
-                              'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200 dark:border-amber-800'
-                            }`}>
-                              {row.status}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-semibold text-emerald-700 dark:text-emerald-400">{row.bonus}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          {activeTab === 'attendance' && <AttendanceHistoryPanel employeeId={id} />}
 
           {/* TAB 3: WORK HOURS & BREAKS */}
-          {activeTab === 'breaks' && (
-            <div id="panel-breaks" role="tabpanel" aria-labelledby="tab-breaks" className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Morning Tea Break</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">15 Mins Quota</div>
-                  <div className="text-[12px] text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">Avg: 12.4 Mins (Adherent)</div>
-                </div>
-                <div className="p-4 bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Lunch Break</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">45 Mins Quota</div>
-                  <div className="text-[12px] text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">Avg: 38.0 Mins (Adherent)</div>
-                </div>
-                <div className="p-4 bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Evening Tea Break</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">15 Mins Quota</div>
-                  <div className="text-[12px] text-emerald-600 dark:text-emerald-400 mt-0.5 font-medium">Avg: 14.1 Mins (Adherent)</div>
-                </div>
-              </div>
+          {activeTab === 'breaks' && <BreakHistoryPanel employeeId={id} />}
 
-              <div className="bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Tea Stall &amp; Break RFID Audit Log</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Live RFID tracking from Karnataka flagship cafeteria terminals</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => router.push('/attendance/breaks')}
-                    className="px-3 py-1.5 text-[12px] font-medium text-[#1346a1] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
-                  >
-                    Manage Policies
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 uppercase font-medium text-[11px]">
-                      <tr>
-                        <th className="py-2.5 px-3">Date</th>
-                        <th className="py-2.5 px-3">Break Name</th>
-                        <th className="py-2.5 px-3">Punch Out</th>
-                        <th className="py-2.5 px-3">Punch In</th>
-                        <th className="py-2.5 px-3">Duration</th>
-                        <th className="py-2.5 px-3">Limit</th>
-                        <th className="py-2.5 px-3">Terminal</th>
-                        <th className="py-2.5 px-3 text-right">Adherence</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {[
-                        { date: 'Today (09 Oct)', break: 'Morning Tea', out: '11:15 AM', in: '11:28 AM', duration: '13m', limit: '15m', terminal: 'BEL-TEA-01' },
-                        { date: 'Today (09 Oct)', break: 'Lunch Break', out: '01:30 PM', in: '02:12 PM', duration: '42m', limit: '45m', terminal: 'BEL-CAFETERIA' },
-                        { date: '08 Oct 2026', break: 'Evening Tea', out: '04:45 PM', in: '04:58 PM', duration: '13m', limit: '15m', terminal: 'BEL-TEA-01' },
-                        { date: '08 Oct 2026', break: 'Lunch Break', out: '01:35 PM', in: '02:15 PM', duration: '40m', limit: '45m', terminal: 'BEL-CAFETERIA' },
-                      ].map((row, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3 font-medium text-slate-800 dark:text-slate-200">{row.date}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.break}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400">{row.out}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400">{row.in}</td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{row.duration}</td>
-                          <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400">{row.limit}</td>
-                          <td className="py-2.5 px-3 text-slate-500 dark:text-slate-400 font-mono text-[11px]">{row.terminal}</td>
-                          <td className="py-2.5 px-3 text-right">
-                            <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-medium text-[10px] border border-emerald-200 dark:border-emerald-800">
-                              Within Policy
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 4: LEAVE BALANCES & QUOTA */}
-          {activeTab === 'leaves' && (
-            <div id="panel-leaves" role="tabpanel" aria-labelledby="tab-leaves" className="space-y-4">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <div className="bg-white dark:bg-[#0e172a] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Casual Leave (CL)</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">4.0 / 8.0</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">4 Days Remaining</div>
-                </div>
-                <div className="bg-white dark:bg-[#0e172a] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Sick Leave (SL)</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">7.0 / 10.0</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">7 Days Remaining</div>
-                </div>
-                <div className="bg-white dark:bg-[#0e172a] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Earned Leave (EL)</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">14.5 / 18.0</div>
-                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">Encashable at Year End</div>
-                </div>
-                <div className="bg-white dark:bg-[#0e172a] p-4 rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs">
-                  <span className="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Festival Holidays</span>
-                  <div className="text-[18px] font-semibold text-slate-900 dark:text-white mt-1">2.0 / 2.0</div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Karnataka State Gazetted</div>
-                </div>
-              </div>
-
-              <div className="bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Leave Application History</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Karnataka Shops &amp; Commercial Establishments Act compliance record</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => router.push('/leaves')}
-                    className="px-3 py-1.5 text-[12px] font-medium text-[#1346a1] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
-                  >
-                    Apply Leave
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 uppercase font-medium text-[11px]">
-                      <tr>
-                        <th className="py-2.5 px-3">Leave Type</th>
-                        <th className="py-2.5 px-3">From</th>
-                        <th className="py-2.5 px-3">To</th>
-                        <th className="py-2.5 px-3">Days</th>
-                        <th className="py-2.5 px-3">Reason</th>
-                        <th className="py-2.5 px-3">Approved By</th>
-                        <th className="py-2.5 px-3 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {[
-                        { type: 'Casual Leave (CL)', from: '14 Aug 2026', to: '15 Aug 2026', days: '2.0', reason: 'Family engagement in Dharwad', approver: 'Sunita Deshmukh', status: 'APPROVED' },
-                        { type: 'Sick Leave (SL)', from: '02 Jun 2026', to: '03 Jun 2026', days: '2.0', reason: 'Medical consultation & viral fever', approver: 'Anand Kulkarni', status: 'APPROVED' },
-                        { type: 'Earned Leave (EL)', from: '20 Jan 2026', to: '24 Jan 2026', days: '5.0', reason: 'Annual pilgrimage trip', approver: 'Sunita Deshmukh', status: 'APPROVED' },
-                      ].map((row, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3 font-medium text-slate-900 dark:text-white">{row.type}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.from}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.to}</td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{row.days}</td>
-                          <td className="py-2.5 px-3 text-slate-600 dark:text-slate-400">{row.reason}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.approver}</td>
-                          <td className="py-2.5 px-3 text-right">
-                            <span className="px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 font-medium text-[10px] border border-emerald-200 dark:border-emerald-800">
-                              {row.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          {/* TAB 4: LEAVE BALANCES & HISTORY */}
+          {activeTab === 'leaves' && <LeaveHistoryPanel employeeId={id} />}
 
           {/* TAB 5: SALARY & PAYSLIP HISTORY */}
-          {activeTab === 'payroll' && (
-            <div id="panel-payroll" role="tabpanel" aria-labelledby="tab-payroll" className="space-y-4">
-              <div className="bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-                <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Certified Monthly Payslips (Form T)</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">Official Karnataka wage records with statutory PF, ESIC, and PT deductions</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => router.push('/payroll')}
-                    className="px-3 py-1.5 text-[12px] font-medium text-[#1346a1] dark:text-blue-300 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/60 rounded-lg border border-blue-200 dark:border-blue-800 transition-colors cursor-pointer"
-                  >
-                    View Master Payroll
-                  </button>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-[12px]">
-                    <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700 uppercase font-medium text-[11px]">
-                      <tr>
-                        <th className="py-2.5 px-3">Pay Period</th>
-                        <th className="py-2.5 px-3">Basic + DA</th>
-                        <th className="py-2.5 px-3">HRA</th>
-                        <th className="py-2.5 px-3">Allowances</th>
-                        <th className="py-2.5 px-3">Early Bonus</th>
-                        <th className="py-2.5 px-3">Gross Earnings</th>
-                        <th className="py-2.5 px-3">Deductions</th>
-                        <th className="py-2.5 px-3">Net Disbursed</th>
-                        <th className="py-2.5 px-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {[
-                        { period: 'October 2026', basic: '₹28,000', hra: '₹11,200', allow: '₹10,500', bonus: '₹1,440', gross: '₹55,640', ded: '₹3,967', net: '₹51,673' },
-                        { period: 'September 2026', basic: '₹28,000', hra: '₹11,200', allow: '₹10,500', bonus: '₹1,280', gross: '₹55,480', ded: '₹3,967', net: '₹51,513' },
-                        { period: 'August 2026', basic: '₹28,000', hra: '₹11,200', allow: '₹10,500', bonus: '₹1,620', gross: '₹55,820', ded: '₹3,967', net: '₹51,853' },
-                      ].map((row, idx) => (
-                        <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{row.period}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.basic}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.hra}</td>
-                          <td className="py-2.5 px-3 text-slate-700 dark:text-slate-300">{row.allow}</td>
-                          <td className="py-2.5 px-3 text-emerald-600 dark:text-emerald-400 font-medium">{row.bonus}</td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-900 dark:text-white">{row.gross}</td>
-                          <td className="py-2.5 px-3 text-rose-600 dark:text-rose-400 font-medium">{row.ded}</td>
-                          <td className="py-2.5 px-3 font-semibold text-[#1346a1] dark:text-blue-400">{row.net}</td>
-                          <td className="py-2.5 px-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => toast.success(`Downloaded Certified Payslip for ${row.period}`)}
-                              className="px-2.5 py-1 text-[11px] font-medium text-[#1346a1] dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/50 border border-blue-200 dark:border-blue-800 rounded transition-colors inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[14px]">download</span>
-                              Form T PDF
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          {activeTab === 'payroll' && <PayslipHistoryPanel employeeId={id} />}
 
           {/* TAB 6: KYC & DIGITAL DOCUMENTS */}
           {activeTab === 'documents' && (
@@ -1785,38 +1488,7 @@ export default function EmployeeProfileDossierPage() {
           )}
 
           {/* TAB 7: AUDIT TRAIL */}
-          {activeTab === 'audit' && (
-            <div id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" className="bg-white dark:bg-[#0e172a] rounded-xl border border-slate-200/80 dark:border-slate-800 shadow-xs p-4">
-              <div className="pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-800">
-                <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">Employee Dossier Immutable Audit Log</h3>
-                <p className="text-[11px] text-slate-400">Chronological audit ledger tracing biometric events, role adjustments, and compliance checks</p>
-              </div>
-
-              <div className="space-y-2.5">
-                {[
-                  { time: 'Today • 09:18 AM', event: 'BIOMETRIC_FACE_MATCH_SUCCESS', actor: 'Karnataka Hub Terminal BEL-01', desc: 'Facial match 99.8% confirmed. Shift A login clocked at 09:18 AM with early login incentive of ₹718 credited.' },
-                  { time: '01 Oct 2026 • 10:00 AM', event: 'MONTHLY_PAYROLL_GENERATION', actor: 'Pradeep Chavan (Payroll Manager)', desc: 'October 2026 payroll run processed. Gross ₹55,640, Deductions ₹3,967, Net ₹51,673.' },
-                  { time: '14 Aug 2026 • 05:40 PM', event: 'LEAVE_REQUEST_APPROVAL', actor: 'Sunita Deshmukh (Lead HR Partner)', desc: 'Approved 2.0 days Casual Leave for 14 Aug - 15 Aug.' },
-                  { time: '01 Apr 2026 • 11:15 AM', event: 'ANNUAL_INCREMENT_APPLIED', actor: 'System Auto-Engine', desc: 'Annual merit revision applied. Basic salary incremented to ₹28,000 according to Floor Lead Cadre VII.' },
-                  { time: '12 Jan 2021 • 09:00 AM', event: 'EMPLOYEE_ONBOARDING_COMPLETED', actor: 'HR Operations Directorate', desc: 'Master dossier created with employee code BSC-EMP-0042. UIDAI e-KYC verified.' },
-                ].map((log, idx) => (
-                  <div key={idx} className="flex items-start gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-lg border border-slate-200/60 dark:border-slate-700">
-                    <div className="w-7 h-7 rounded bg-blue-100 dark:bg-blue-950/60 text-[#1346a1] dark:text-blue-400 flex items-center justify-center shrink-0 mt-0.5 border border-blue-200 dark:border-blue-800">
-                      <span className="material-symbols-outlined text-[16px]">verified</span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="text-[12px] font-semibold text-slate-900 dark:text-white">{log.event}</span>
-                        <span className="text-[11px] text-slate-400">{log.time}</span>
-                      </div>
-                      <p className="text-[12px] text-slate-700 dark:text-slate-300 mt-0.5 leading-snug">{log.desc}</p>
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500 mt-1 block">Actor: {log.actor}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          {activeTab === 'audit' && <EmployeeAuditPanel employeeId={id} />}
         </div>
 
         {/* ========================================================

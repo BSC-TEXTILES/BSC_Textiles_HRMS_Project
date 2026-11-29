@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../index.js';
-import { pool } from '../nativeDb.js';
+import { pool, getTableColumns } from '../nativeDb.js';
+import { collectFieldViolations } from '../services/employeeFieldPolicy.js';
 import { authenticate, authorize, AuthRequest } from '../middleware/auth.js';
 import { validate } from '../middleware/validation.js';
 import { container } from '../core/container/ServiceContainer.js';
@@ -53,7 +54,12 @@ const employeeBody = z.object({
   fullName: z.string().optional(),
   email: z.string().email().optional().or(z.literal('')),
   phone: z.string().optional(),
-  gender: z.enum(['male', 'female', 'other']).optional(),
+  // Stored data mixes 'MALE' (HRXL import) and 'male' (create form); accept
+  // either and normalise to the lowercase form the create route writes.
+  gender: z.preprocess(
+    (v) => (typeof v === 'string' ? v.trim().toLowerCase() : v),
+    z.enum(['male', 'female', 'other'])
+  ).optional(),
   locationId: z.string().min(1),
   floorId: z.string().optional(),
   departmentId: z.string().optional(),
@@ -64,23 +70,40 @@ const employeeBody = z.object({
   joiningDate: z.string().optional(),
   dateOfBirth: z.string().optional(),
   address: z.string().optional(),
+  addressLine1: z.string().optional(),
+  currentAddress: z.string().optional(),
+  permanentAddress: z.string().optional(),
+  city: z.string().optional(),
+  state: z.string().optional(),
+  pincode: z.string().optional(),
   emergencyContactName: z.string().optional(),
   emergencyContactPhone: z.string().optional(),
   emergencyContactNumber: z.string().optional(),
   emergencyContactRelation: z.string().optional(),
+  emergencyContact: z.string().optional(),
   employmentType: z.string().optional(),
   reportingManager: z.string().optional(),
   hrManager: z.string().optional(),
   manager: z.string().optional(),
   fixedGrossSalary: z.union([z.number(), z.string()]).optional(),
   basicSalary: z.union([z.number(), z.string()]).optional(),
+  salary: z.union([z.number(), z.string()]).optional(),
   dailyRate: z.union([z.number(), z.string()]).optional(),
   weeklyOff: z.string().optional(),
   username: z.string().optional(),
   tempPassword: z.string().optional(),
   bankName: z.string().optional(),
   bankAccountNumber: z.string().optional(),
+  bankAccount: z.string().optional(),
   bankIfsc: z.string().optional(),
+  pfNo: z.string().optional(),
+  pfNumber: z.string().optional(),
+  esiNo: z.string().optional(),
+  esiNumber: z.string().optional(),
+  uanNo: z.string().optional(),
+  uanNumber: z.string().optional(),
+  panNumber: z.string().optional(),
+  aadhaarNumber: z.string().optional(),
   previousCompany: z.string().optional(),
   previousExperienceYears: z.union([z.number(), z.string()]).optional(),
   photoUrl: z.string().optional(),
@@ -88,7 +111,7 @@ const employeeBody = z.object({
   documents: z.array(z.any()).optional(),
   /** Optional optimistic-concurrency guard: reject stale writes (409). */
   expectedUpdatedAt: z.string().optional(),
-});
+}).passthrough();
 
 const employeeCreateSchema = z.object({
   body: employeeBody.extend({
@@ -102,10 +125,114 @@ const employeeCreateSchema = z.object({
       .max(30, `Employee number must be at most 30 digits.`)
       .optional()
       .or(z.literal('')),
-  }),
-});
+  }).passthrough(),
+}).passthrough();
 
-const employeeUpdateSchema = z.object({ body: employeeBody });
+const optionalNumeric = z.union([z.number(), z.string()]).optional().nullable();
+const optionalText = z.string().max(500).optional().nullable();
+
+/**
+ * Update accepts partial payloads (a manager's edit carries no locationId) and
+ * every column the HR edit dialog sends. Without these keys zod stripped them
+ * and the API answered 200 while silently discarding the change.
+ */
+const employeeUpdateSchema = z.object({
+  body: employeeBody.extend({
+    locationId: z.string().min(1).optional(),
+    middleName: optionalText,
+    alternatePhone: optionalText,
+    currentAddress: optionalText,
+    permanentAddress: optionalText,
+    city: optionalText,
+    state: optionalText,
+    pincode: optionalText,
+    employeeCategory: optionalText,
+    confirmationDate: optionalText,
+    exitDate: optionalText,
+    remarks: optionalText,
+    attendanceEligible: z.union([z.boolean(), z.number(), z.string()]).optional(),
+    status: z.enum(EMPLOYEE_STATUSES).optional(),
+    hra: optionalNumeric,
+    pfPay: optionalNumeric,
+    daysPayable: optionalNumeric,
+    pfNo: optionalText,
+    esiNo: optionalText,
+    uanNo: optionalText,
+    panNumber: optionalText,
+    bankAccount: optionalText,
+    addressLine1: optionalText,
+    emergencyContact: optionalText,
+    salary: optionalNumeric,
+    // Sent by the HR dialog for display parity; identity is immutable here.
+    employeeCode: z.string().optional(),
+  }).passthrough(),
+}).passthrough();
+
+/** Body keys that are request metadata or not written by PUT /employees/:id. */
+const NON_FIELD_KEYS = new Set([
+  'expectedUpdatedAt', 'name', 'employeeCode', 'faceSamples', 'documents', 'username', 'tempPassword',
+]);
+
+/** Legacy request keys and the employee column they are compared against. */
+const FIELD_ALIAS_COLUMN: Record<string, string> = {
+  bankAccountNumber: 'bankAccount',
+  emergencyContactPhone: 'emergencyContactNumber',
+  address: 'currentAddress',
+  addressLine1: 'currentAddress',
+  emergencyContact: 'emergencyContactName',
+  dailyRate: 'perDaySalary',
+  salary: 'fixedGrossSalary',
+  manager: 'reportingManager',
+};
+
+function normalizeForCompare(value: any, caseInsensitive: boolean): string | number | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return null;
+    const p = (n: number) => String(n).padStart(2, '0');
+    return `${value.getFullYear()}-${p(value.getMonth() + 1)}-${p(value.getDate())}`;
+  }
+  const text = String(value).trim();
+  if (text === '') return null;
+  if (/^\d{4}-\d{2}-\d{2}([T ].*)?$/.test(text)) return text.slice(0, 10);
+  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  return caseInsensitive ? text.toLowerCase() : text;
+}
+
+/** True when a submitted value equals what is already stored (no real change). */
+function sameStoredValue(submitted: any, stored: any, caseInsensitive = false): boolean {
+  return normalizeForCompare(submitted, caseInsensitive) === normalizeForCompare(stored, caseInsensitive);
+}
+
+/** Text field with "present means set" semantics: '' or null clears the column. */
+function textOrClear(value: any): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  const text = String(value).trim();
+  return text === '' ? null : text;
+}
+
+/** Numeric field: blank keeps the stored value; garbage is a client error. */
+function numberOrKeep(value: any, field: string): number | undefined {
+  if (value === undefined || value === null || String(value).trim() === '') return undefined;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) {
+    throw Object.assign(new Error(`${field} must be a non-negative number.`), { status: 400, field });
+  }
+  return n;
+}
+
+/** Date field: '' or null clears; an unparseable value is a client error. */
+function dateOrClear(value: any, field: string): Date | null | undefined {
+  if (value === undefined) return undefined;
+  if (value === null || String(value).trim() === '') return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) {
+    throw Object.assign(new Error(`${field} is not a valid date.`), { status: 400, field });
+  }
+  return d;
+}
 
 router.get('/', authorize('VIEW'), async (req: AuthRequest, res) => {
   try {
@@ -262,6 +389,60 @@ router.get('/backups', authorize('VIEW'), async (_req: AuthRequest, res) => {
     console.error('List backups error:', err);
     return res.status(500).json({ error: 'Failed to list database backups', message: err?.message });
   }
+});
+
+const BACKUP_ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'];
+
+// POST /backups - on-demand logical snapshot of the workforce tables (MySQL).
+router.post('/backups', authorize('EDIT'), async (req: AuthRequest, res) => {
+  if (!BACKUP_ADMIN_ROLES.includes(req.user!.role)) {
+    return res.status(403).json({ error: 'Only a Super Admin or Admin can create database snapshots.' });
+  }
+  try {
+    const result = await DatabaseBackupService.createPreResetBackup('manual_snapshot');
+    await AuditService.log({
+      userId: req.user?.id,
+      locationId: req.user?.locationId,
+      action: 'DATABASE_SNAPSHOT_CREATED',
+      entityType: 'backup',
+      entityId: result.backupId,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      after: { totalRecordsBackedUp: result.totalRecordsBackedUp, sha256: result.sha256Checksum },
+    });
+    return res.status(201).json({
+      backupId: result.backupId,
+      timestamp: result.timestamp,
+      totalRecordsBackedUp: result.totalRecordsBackedUp,
+      tableCounts: result.tableCounts,
+      sha256Checksum: result.sha256Checksum,
+    });
+  } catch (err: any) {
+    console.error('Create backup error:', err);
+    return res.status(500).json({ error: 'Failed to create database snapshot', message: err?.message });
+  }
+});
+
+// GET /backups/:backupId/download?format=sql|json - admin download of a snapshot.
+router.get('/backups/:backupId/download', authorize('VIEW'), async (req: AuthRequest, res) => {
+  if (!BACKUP_ADMIN_ROLES.includes(req.user!.role)) {
+    return res.status(403).json({ error: 'Only a Super Admin or Admin can download database snapshots.' });
+  }
+  const format = req.query.format === 'json' ? 'json' : 'sql';
+  const filePath = DatabaseBackupService.resolveBackupFile(String(req.params.backupId), format);
+  if (!filePath) {
+    return res.status(404).json({ error: 'Backup file not found' });
+  }
+  await AuditService.log({
+    userId: req.user?.id,
+    locationId: req.user?.locationId,
+    action: 'DATABASE_SNAPSHOT_DOWNLOADED',
+    entityType: 'backup',
+    entityId: String(req.params.backupId),
+    ipAddress: req.ip,
+    userAgent: req.headers['user-agent'],
+  });
+  return res.download(filePath, path.basename(filePath));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -604,43 +785,76 @@ router.post('/', authorize('ADD'), validate(employeeCreateSchema), async (req: A
       }
     }
 
-    // Save extended onboarding profile attributes
+    // Auto-enroll photo descriptor if photo base64 is provided
+    let finalPhotoUrl = photoUrl || (req.body as any).photo || null;
+    if (finalPhotoUrl && (String(finalPhotoUrl).startsWith('data:image/') || String(finalPhotoUrl).length > 500)) {
+      try {
+        const photoRes = await FaceRecognitionService.enrollPhotoAndDescriptor({
+          employeeId: employee.id,
+          photoBase64: String(finalPhotoUrl),
+          qualityScore: 95.0,
+          livenessScore: 98.0,
+        });
+        if (photoRes?.photoUrl) {
+          finalPhotoUrl = photoRes.photoUrl;
+        }
+      } catch (pErr: any) {
+        console.warn('Auto photo enrollment warning:', pErr?.message);
+      }
+    }
+
+    // Save extended onboarding profile attributes dynamically matching available columns
     try {
-      await pool.query(
-        `UPDATE employee SET
-          dateOfBirth = COALESCE(?, dateOfBirth),
-          address = COALESCE(?, address),
-          emergencyContactName = COALESCE(?, emergencyContactName),
-          emergencyContactPhone = COALESCE(?, emergencyContactPhone),
-          emergencyContactRelation = COALESCE(?, emergencyContactRelation),
-          reportingManager = COALESCE(?, reportingManager),
-          hrManager = COALESCE(?, hrManager),
-          employmentType = COALESCE(?, employmentType),
-          bankName = COALESCE(?, bankName),
-          bankAccountNumber = COALESCE(?, bankAccountNumber),
-          bankIfsc = COALESCE(?, bankIfsc),
-          previousCompany = COALESCE(?, previousCompany),
-          previousExperienceYears = COALESCE(?, previousExperienceYears),
-          photoUrl = COALESCE(?, photoUrl)
-         WHERE id = ?`,
-        [
-          dateOfBirth ? new Date(dateOfBirth) : null,
-          address || (req.body as any).addressLine1 || (req.body as any).currentAddress || null,
-          emergencyContactName || null,
-          emergencyContactPhone || (req.body as any).emergencyContactNumber || null,
-          emergencyContactRelation || null,
-          reportingManager || (req.body as any).manager || null,
-          hrManager || null,
-          employmentType || 'FULL_TIME',
-          bankName || null,
-          bankAccountNumber || (req.body as any).bankAccount || null,
-          bankIfsc || null,
-          previousCompany || null,
-          Number(previousExperienceYears) || 0.0,
-          photoUrl || null,
-          employee.id,
-        ]
-      );
+      const conn = await pool.getConnection();
+      try {
+        const columns = await getTableColumns('employee', conn);
+        const extWrites = new Map<string, any>();
+        const putCol = (col: string, val: any) => {
+          if (val !== undefined && val !== null && (columns.size === 0 || columns.has(col))) {
+            extWrites.set(col, val);
+          }
+        };
+
+        const legacyAddr = address || (req.body as any).addressLine1 || (req.body as any).currentAddress || null;
+        putCol('dateOfBirth', dateOfBirth ? new Date(dateOfBirth) : null);
+        putCol('address', legacyAddr);
+        putCol('currentAddress', (req.body as any).currentAddress || legacyAddr);
+        putCol('permanentAddress', (req.body as any).permanentAddress || null);
+        putCol('city', (req.body as any).city || null);
+        putCol('state', (req.body as any).state || null);
+        putCol('pincode', (req.body as any).pincode || null);
+        putCol('emergencyContactName', emergencyContactName || (req.body as any).emergencyContact || null);
+        putCol('emergencyContactPhone', emergencyContactPhone || (req.body as any).emergencyContactNumber || null);
+        putCol('emergencyContactNumber', emergencyContactPhone || (req.body as any).emergencyContactNumber || null);
+        putCol('emergencyContactRelation', emergencyContactRelation || null);
+        putCol('reportingManager', reportingManager || (req.body as any).manager || null);
+        putCol('hrManager', hrManager || null);
+        putCol('employmentType', employmentType || 'FULL_TIME');
+        putCol('bankName', bankName || null);
+        putCol('bankAccount', (req.body as any).bankAccount || bankAccountNumber || null);
+        putCol('bankAccountNumber', bankAccountNumber || (req.body as any).bankAccount || null);
+        putCol('bankIfsc', bankIfsc || null);
+        putCol('previousCompany', previousCompany || null);
+        putCol('previousExperienceYears', Number(previousExperienceYears) || 0.0);
+        putCol('photoUrl', finalPhotoUrl);
+        putCol('pfNo', (req.body as any).pfNo || (req.body as any).pfNumber || null);
+        putCol('esiNo', (req.body as any).esiNo || (req.body as any).esiNumber || null);
+        putCol('uanNo', (req.body as any).uanNo || (req.body as any).uanNumber || null);
+        if ((req.body as any).panNumber) {
+          putCol('panNumber', String((req.body as any).panNumber).trim().toUpperCase());
+        }
+
+        if (extWrites.size > 0) {
+          const cols = [...extWrites.keys()];
+          const vals = cols.map((c) => extWrites.get(c));
+          await conn.query(
+            `UPDATE \`employee\` SET ${cols.map((c) => `\`${c}\` = COALESCE(?, \`${c}\`)`).join(', ')} WHERE \`id\` = ?`,
+            [...vals, employee.id]
+          );
+        }
+      } finally {
+        conn.release();
+      }
     } catch (extErr: any) {
       console.warn('Could not update extended employee columns:', extErr?.message);
     }
@@ -890,6 +1104,57 @@ router.put('/:id', authorize('EDIT'), validate(employeeUpdateSchema), async (req
     const finalLast = lastName !== undefined ? String(lastName || '').trim() : existing.lastName;
     const fullName = reqFullName || name || (finalFirst || finalLast ? `${finalFirst} ${finalLast}`.trim() : existing.fullName);
 
+    // Identity is immutable on this route: renumbering cascades into biometric
+    // mappings, upload folders and payroll codes. Reject instead of silently
+    // dropping the edit.
+    if (
+      req.body.employeeCode !== undefined &&
+      String(req.body.employeeCode).trim() !== String(existing.employeeCode ?? '').trim()
+    ) {
+      return res.status(409).json({
+        error: 'The employee number cannot be changed from the edit form. Contact a Super Admin for a renumbering.',
+        field: 'employeeCode',
+      });
+    }
+
+    // Field-level permission matrix (services/employeeFieldPolicy). Only fields
+    // whose value actually changes are checked, so a form that echoes back
+    // read-only values can still save the fields the caller may edit.
+    const candidate: Record<string, any> = {
+      ...req.body,
+      email: trimmedEmail,
+      phone: phone !== undefined ? normalizedPhone : undefined,
+      locationId: locationId !== undefined ? resolvedLocationId : undefined,
+      floorId: floorId !== undefined ? resolvedFloorId : undefined,
+      departmentId: departmentId !== undefined ? resolvedDepartmentId : undefined,
+      shiftId: shiftId !== undefined ? resolvedShiftId : undefined,
+    };
+    const changedFields = Object.keys(candidate).filter((key) => {
+      if (NON_FIELD_KEYS.has(key) || candidate[key] === undefined) return false;
+      const column = FIELD_ALIAS_COLUMN[key] ?? key;
+      return !sameStoredValue(candidate[key], existing[column], key === 'gender');
+    });
+    const violations = collectFieldViolations(changedFields, {
+      role: req.user!.role,
+      userId: req.user!.id,
+      isSelf: !!req.user!.employeeId && req.user!.employeeId === existing.id,
+      withinManagedLocation: !!req.user!.locationId && existing.locationId === req.user!.locationId,
+    }).filter((v) => {
+      // Two grants the UI already gives that the policy matrix does not; kept
+      // until the business confirms which side is correct:
+      //  - FLOOR_MANAGER may change employment status (PATCH /:id/status allows it)
+      //  - HR_EXECUTIVE may edit compensation (frontend PAYROLL_ROUTE_ROLES)
+      if (v.group === 'employmentStatus' && req.user!.role === 'FLOOR_MANAGER') return false;
+      if (v.group === 'compensation' && req.user!.role === 'HR_EXECUTIVE') return false;
+      return true;
+    });
+    if (violations.length > 0) {
+      return res.status(403).json({
+        error: `You are not allowed to change: ${violations.map((v) => v.field).join(', ')}.`,
+        violations,
+      });
+    }
+
     // Field-level diff for the audit trail
     const changes: Record<string, { from: any; to: any }> = {};
     const track = (key: string, from: any, to: any) => {
@@ -908,111 +1173,166 @@ router.put('/:id', authorize('EDIT'), validate(employeeUpdateSchema), async (req
     track('designation', existing.designation, designation ?? existing.designation);
     track('role', existing.role, role ?? existing.role);
 
-    const employee = await prisma.employee.update({
-      where: { id: req.params.id },
-      data: {
-        firstName: finalFirst,
-        lastName: finalLast,
-        fullName,
-        email: trimmedEmail,
-        phone: normalizedPhone,
-        gender: gender || existing.gender,
-        locationId: resolvedLocationId,
-        floorId: resolvedFloorId,
-        departmentId: resolvedDepartmentId,
-        sectionId: sectionId !== undefined ? sectionId : existing.sectionId,
-        shiftId: resolvedShiftId,
-        designation: designation || existing.designation,
-        role: role || existing.role,
-      },
-    });
-
-    // Update extended employee profile fields directly in MySQL
-    const finalAddress = address || addressLine1 || currentAddress || null;
-    const finalEmergencyName = emergencyContactName || (emergencyContact && !emergencyContactName ? emergencyContact : null);
-    const finalEmergencyPhone = emergencyContactPhone || emergencyContactNumber || null;
-    const finalEmergencyRel = emergencyContactRelation || null;
-    const finalBank = bankName || null;
-    const finalBankAcc = bankAccountNumber || bankAccount || null;
-    const finalIfsc = bankIfsc || null;
-    const finalGross = Number(fixedGrossSalary || salary || 0);
-    const finalBasic = Number(basicSalary || (finalGross > 0 ? finalGross * 0.75 : 0));
-    const finalDaily = Number(dailyRate || (finalGross > 0 ? finalGross / 30.0 : 0));
-
-    try {
-      await pool.query(
-        `UPDATE employee SET
-          address = COALESCE(?, address),
-          emergencyContactName = COALESCE(?, emergencyContactName),
-          emergencyContactPhone = COALESCE(?, emergencyContactPhone),
-          emergencyContactRelation = COALESCE(?, emergencyContactRelation),
-          reportingManager = COALESCE(?, reportingManager),
-          hrManager = COALESCE(?, hrManager),
-          employmentType = COALESCE(?, employmentType),
-          bankName = COALESCE(?, bankName),
-          bankAccountNumber = COALESCE(?, bankAccountNumber),
-          bankIfsc = COALESCE(?, bankIfsc),
-          previousCompany = COALESCE(?, previousCompany),
-          previousExperienceYears = COALESCE(?, previousExperienceYears),
-          photoUrl = COALESCE(?, photoUrl),
-          dateOfBirth = COALESCE(?, dateOfBirth),
-          joiningDate = COALESCE(?, joiningDate),
-          fixedGrossSalary = CASE WHEN ? > 0 THEN ? ELSE fixedGrossSalary END,
-          basicSalary = CASE WHEN ? > 0 THEN ? ELSE basicSalary END,
-          perDaySalary = CASE WHEN ? > 0 THEN ? ELSE perDaySalary END
-         WHERE id = ?`,
-        [
-          finalAddress,
-          finalEmergencyName,
-          finalEmergencyPhone,
-          finalEmergencyRel,
-          reportingManager || manager || null,
-          hrManager || null,
-          employmentType || null,
-          finalBank,
-          finalBankAcc,
-          finalIfsc,
-          previousCompany || null,
-          previousExperienceYears !== undefined ? Number(previousExperienceYears) : null,
-          photoUrl || null,
-          dateOfBirth ? new Date(dateOfBirth) : null,
-          joiningDate ? new Date(joiningDate) : null,
-          finalGross, finalGross,
-          finalBasic, finalBasic,
-          finalDaily, finalDaily,
-          existing.id,
-        ]
-      );
-    } catch (extErr: any) {
-      console.warn('Extended profile update warning:', extErr?.message);
+    // Record every other permitted change for the audit trail. Salary and
+    // statutory/bank values are logged as changed without the raw value.
+    const SENSITIVE_COLUMNS = new Set([
+      'basicSalary', 'hra', 'fixedGrossSalary', 'perDaySalary', 'pfPay', 'daysPayable',
+      'bankAccount', 'bankIfsc', 'bankName', 'panNumber', 'pfNo', 'esiNo', 'uanNo',
+    ]);
+    for (const key of changedFields) {
+      const column = FIELD_ALIAS_COLUMN[key] ?? key;
+      if (changes[column] || changes[key]) continue;
+      changes[column] = SENSITIVE_COLUMNS.has(column)
+        ? { from: '[redacted]', to: '[changed]' }
+        : { from: existing[column] ?? null, to: candidate[key] ?? null };
     }
 
-    // Update weekly off configuration if passed
-    if (weeklyOff) {
-      try {
+    // ---- Build one UPDATE covering every column this request writes --------
+    // `optional` marks legacy mirror columns that older databases may lack.
+    const writes = new Map<string, { value: any; optional?: boolean }>();
+    const put = (column: string, value: any, optional = false) => {
+      if (value !== undefined) writes.set(column, { value, optional });
+    };
+
+    // Core identity/assignment fields (previous semantics: always written).
+    put('firstName', finalFirst);
+    put('lastName', finalLast);
+    put('fullName', fullName);
+    put('email', trimmedEmail);
+    put('phone', normalizedPhone);
+    put('gender', gender || existing.gender);
+    put('locationId', resolvedLocationId);
+    put('floorId', resolvedFloorId);
+    put('departmentId', resolvedDepartmentId);
+    put('sectionId', sectionId !== undefined ? sectionId : existing.sectionId);
+    put('shiftId', resolvedShiftId);
+    put('designation', designation || existing.designation);
+    put('role', role || existing.role);
+
+    // Legacy fields keep "blank means keep" semantics for existing callers.
+    const keepIfBlank = (v: any) => (v === undefined || v === null || String(v).trim() === '' ? undefined : v);
+    const legacyAddress = keepIfBlank(address) ?? keepIfBlank(addressLine1);
+    put('address', legacyAddress, true);
+    put('emergencyContactName', keepIfBlank(emergencyContactName) ?? keepIfBlank(emergencyContact));
+    put('emergencyContactRelation', keepIfBlank(emergencyContactRelation), true);
+    put('reportingManager', keepIfBlank(reportingManager) ?? keepIfBlank(manager), true);
+    put('hrManager', keepIfBlank(hrManager), true);
+    put('employmentType', keepIfBlank(employmentType));
+    put('previousCompany', keepIfBlank(previousCompany), true);
+    if (keepIfBlank(previousExperienceYears) !== undefined) {
+      put('previousExperienceYears', numberOrKeep(previousExperienceYears, 'previousExperienceYears'), true);
+    }
+    put('photoUrl', keepIfBlank(photoUrl), true);
+    if (keepIfBlank(dateOfBirth) !== undefined) put('dateOfBirth', dateOrClear(dateOfBirth, 'dateOfBirth'));
+    if (keepIfBlank(joiningDate) !== undefined) put('joiningDate', dateOrClear(joiningDate, 'joiningDate'));
+
+    // Emergency number: the UI reads `emergencyContactNumber`; older code wrote
+    // `emergencyContactPhone`. Write the canonical column and mirror the legacy one.
+    const emergencyPhone = keepIfBlank(emergencyContactNumber) ?? keepIfBlank(emergencyContactPhone);
+    put('emergencyContactNumber', emergencyPhone);
+    put('emergencyContactPhone', emergencyPhone, true);
+
+    // Bank: payroll, salary slips and PDFs read `bankAccount`; the old route
+    // wrote only `bankAccountNumber`, so slips never saw the edit. Write both.
+    const bankAcc = bankAccount !== undefined ? textOrClear(bankAccount) : keepIfBlank(bankAccountNumber);
+    put('bankAccount', bankAcc);
+    put('bankAccountNumber', bankAcc, true);
+    put('bankName', bankAccount !== undefined ? textOrClear(bankName) : keepIfBlank(bankName));
+    put('bankIfsc', bankAccount !== undefined ? textOrClear(bankIfsc) : keepIfBlank(bankIfsc));
+
+    // Salary: unchanged derivation rules (basic = 75% of gross, per-day = gross/30
+    // when not supplied); a blank value keeps the stored amount.
+    const finalGross = numberOrKeep(fixedGrossSalary, 'fixedGrossSalary') ?? numberOrKeep(salary, 'salary') ?? 0;
+    const finalBasic = numberOrKeep(basicSalary, 'basicSalary') ?? (finalGross > 0 ? finalGross * 0.75 : 0);
+    const finalDaily = numberOrKeep(dailyRate, 'dailyRate') ?? (finalGross > 0 ? finalGross / 30.0 : 0);
+    if (finalGross > 0) put('fixedGrossSalary', finalGross);
+    if (finalBasic > 0) put('basicSalary', finalBasic);
+    if (finalDaily > 0) put('perDaySalary', finalDaily);
+    put('hra', numberOrKeep(req.body.hra, 'hra'));
+    put('pfPay', numberOrKeep(req.body.pfPay, 'pfPay'));
+    put('daysPayable', numberOrKeep(req.body.daysPayable, 'daysPayable'));
+
+    // Fields the HR edit dialog sends ("present means set": blank clears).
+    put('middleName', textOrClear(req.body.middleName));
+    put('alternatePhone', textOrClear(req.body.alternatePhone));
+    put('currentAddress', textOrClear(req.body.currentAddress ?? legacyAddress));
+    put('permanentAddress', textOrClear(req.body.permanentAddress));
+    put('city', textOrClear(req.body.city));
+    put('state', textOrClear(req.body.state));
+    put('pincode', textOrClear(req.body.pincode));
+    put('employeeCategory', textOrClear(req.body.employeeCategory));
+    put('remarks', textOrClear(req.body.remarks));
+    put('confirmationDate', dateOrClear(req.body.confirmationDate, 'confirmationDate'));
+    put('pfNo', textOrClear(req.body.pfNo));
+    put('esiNo', textOrClear(req.body.esiNo));
+    put('uanNo', textOrClear(req.body.uanNo));
+    const pan = textOrClear(req.body.panNumber);
+    put('panNumber', typeof pan === 'string' ? pan.toUpperCase() : pan);
+    if (req.body.attendanceEligible !== undefined) {
+      const ae = req.body.attendanceEligible;
+      put('attendanceEligible', ae === true || ae === 1 || ae === '1' || ae === 'true' ? 1 : 0);
+    }
+    const statusChanged = status !== undefined && status !== existing.status;
+    if (status !== undefined) put('status', status);
+    put('exitDate', dateOrClear(req.body.exitDate, 'exitDate'));
+
+    const conn = await pool.getConnection();
+    try {
+      const columns = await getTableColumns('employee', conn);
+      // A column the caller actually changed must exist; failing here beats
+      // answering 200 for an edit the database never stored.
+      const changedColumns = new Set(changedFields.map((k) => FIELD_ALIAS_COLUMN[k] ?? k));
+      const missing = [...writes.keys()].filter(
+        (c) => columns.size > 0 && !columns.has(c) && !writes.get(c)!.optional && changedColumns.has(c)
+      );
+      if (missing.length > 0) {
+        throw Object.assign(
+          new Error(`Database schema is missing employee column(s): ${missing.join(', ')}. Run "npm run db:migrate".`),
+          { status: 500 }
+        );
+      }
+      const entries = [...writes.entries()].filter(([c]) => columns.size === 0 || columns.has(c));
+      if (columns.size === 0 || columns.has('updatedAt')) entries.push(['updatedAt', { value: new Date() }]);
+
+      await conn.beginTransaction();
+      await conn.query(
+        `UPDATE \`employee\` SET ${entries.map(([c]) => `\`${c}\` = ?`).join(', ')} WHERE \`id\` = ?`,
+        [...entries.map(([, w]) => w.value), existing.id]
+      );
+
+      if (weeklyOff) {
         const woffId = `woff_${crypto.randomBytes(8).toString('hex')}`;
-        await pool.query(
+        await conn.query(
           `INSERT INTO employee_weekly_off_config (id, employeeId, offType, primaryDay, createdAt, updatedAt)
            VALUES (?, ?, 'FIXED', ?, NOW(3), NOW(3))
            ON DUPLICATE KEY UPDATE primaryDay = VALUES(primaryDay), updatedAt = NOW(3)`,
           [woffId, existing.id, String(weeklyOff).toUpperCase().trim()]
         );
-      } catch (woffErr: any) {
-        console.warn('Weekly off update warning:', woffErr?.message);
       }
-    }
 
-    // Update linked user credentials if present
-    try {
-      await pool.query(
-        `UPDATE \`user\` SET
-          fullName = ?,
-          email = COALESCE(?, email),
-          locationId = ?
-         WHERE employeeId = ?`,
+      // Keep the linked login account consistent with the employee record.
+      await conn.query(
+        `UPDATE \`user\` SET fullName = ?, email = COALESCE(?, email), locationId = ? WHERE employeeId = ?`,
         [fullName, trimmedEmail, resolvedLocationId, existing.id]
       );
-    } catch {}
+      if (statusChanged) {
+        if ((CLOSING_STATUSES as string[]).includes(status)) {
+          await conn.query("UPDATE `user` SET isActive = 0, status = 'INACTIVE' WHERE employeeId = ?", [existing.id]);
+        } else if (status === 'ACTIVE') {
+          await conn.query("UPDATE `user` SET isActive = 1, status = 'ACTIVE' WHERE employeeId = ?", [existing.id]);
+        }
+      }
+
+      await conn.commit();
+    } catch (writeErr) {
+      await conn.rollback().catch(() => undefined);
+      throw writeErr;
+    } finally {
+      conn.release();
+    }
+
+    // Respond with what is actually stored, not the pre-update snapshot.
+    const employee = await prisma.employee.findUnique({ where: { id: existing.id } });
 
     if (Object.keys(changes).length > 0) {
       await AuditService.log({
@@ -1061,41 +1381,91 @@ router.put('/:id', authorize('EDIT'), validate(employeeUpdateSchema), async (req
     } catch {}
 
     res.json(employee);
-  } catch (error) {
+  } catch (error: any) {
     console.error('Update employee error:', error);
-    res.status(500).json({ error: 'Failed to update employee' });
+    const status = Number(error?.status) || 500;
+    res.status(status).json({
+      error: status < 500 || error?.message?.startsWith('Database schema') ? error.message : 'Failed to update employee',
+      ...(error?.field ? { field: error.field } : {}),
+    });
   }
 });
 
 router.patch('/:id/status', authorize('EDIT'), async (req: AuthRequest, res) => {
   try {
     const { status } = req.body;
-    
+    if (typeof status !== 'string' || !(EMPLOYEE_STATUSES as readonly string[]).includes(status)) {
+      return res.status(400).json({
+        error: `Invalid status. Allowed: ${EMPLOYEE_STATUSES.join(', ')}.`,
+        field: 'status',
+      });
+    }
+    const reason = typeof req.body.reason === 'string' ? req.body.reason.trim() : '';
+    // `closeAccount: false` is the dialog's explicit "keep sign-in enabled" choice.
+    const closeAccount = req.body.closeAccount !== false;
+
     const existing = await prisma.employee.findUnique({ where: { id: req.params.id } });
     if (!existing) {
       return res.status(404).json({ error: 'Employee not found' });
     }
-    
+
     const isStatusElevated = ['SUPER_ADMIN', 'ADMIN'].includes(req.user!.role);
     if (!isStatusElevated && existing.locationId !== req.user!.locationId) {
       return res.status(403).json({ error: 'Access denied' });
     }
-    
-    const employee = await prisma.employee.update({
-      where: { id: req.params.id },
-      data: { status, exitDate: status === 'TERMINATED' ? new Date() : null },
-    });
 
-    // Synchronize account access in user table
+    // Exit date: keep the last working date HR entered. Previously every
+    // non-TERMINATED change wrote NULL, erasing the date F&F settlement needs.
+    const closing = CLOSING_STATUSES.includes(status);
+    let exitDate: Date | null;
     try {
-      if (['TERMINATED', 'INACTIVE', 'RESIGNED', 'RETIRED', 'EX_EMPLOYEE'].includes(status)) {
-        await pool.query('UPDATE `user` SET isActive = 0, status = "INACTIVE" WHERE employeeId = ?', [employee.id]);
-      } else if (status === 'ACTIVE') {
-        await pool.query('UPDATE `user` SET isActive = 1, status = "ACTIVE" WHERE employeeId = ?', [employee.id]);
-      }
-    } catch (uErr: any) {
-      console.warn('User status sync notice:', uErr?.message);
+      exitDate = closing
+        ? dateOrClear(req.body.exitDate ?? req.body.lastWorkingDate, 'exitDate') ?? existing.exitDate ?? new Date()
+        : status === 'ACTIVE' ? null : existing.exitDate ?? null;
+    } catch (dateErr: any) {
+      return res.status(400).json({ error: dateErr.message, field: 'exitDate' });
     }
+
+    const conn = await pool.getConnection();
+    try {
+      const columns = await getTableColumns('employee', conn);
+      const sets: Array<[string, any]> = [['status', status], ['exitDate', exitDate]];
+      if (columns.has('employmentStatusChangedAt')) sets.push(['employmentStatusChangedAt', new Date()]);
+      if (columns.has('employmentStatusChangedById')) sets.push(['employmentStatusChangedById', req.user!.id]);
+      if (columns.has('employmentStatusReason') && reason) sets.push(['employmentStatusReason', reason]);
+      if (columns.size === 0 || columns.has('updatedAt')) sets.push(['updatedAt', new Date()]);
+
+      await conn.beginTransaction();
+      await conn.query(
+        `UPDATE \`employee\` SET ${sets.map(([c]) => `\`${c}\` = ?`).join(', ')} WHERE \`id\` = ?`,
+        [...sets.map(([, v]) => v), existing.id]
+      );
+      // Synchronize account access in the user table (same transaction).
+      if (closing && closeAccount) {
+        await conn.query("UPDATE `user` SET isActive = 0, status = 'INACTIVE' WHERE employeeId = ?", [existing.id]);
+      } else if (status === 'ACTIVE') {
+        await conn.query("UPDATE `user` SET isActive = 1, status = 'ACTIVE' WHERE employeeId = ?", [existing.id]);
+      }
+      await conn.commit();
+    } catch (writeErr) {
+      await conn.rollback().catch(() => undefined);
+      throw writeErr;
+    } finally {
+      conn.release();
+    }
+    const employee = await prisma.employee.findUnique({ where: { id: existing.id } });
+
+    await AuditService.log({
+      userId: req.user?.id,
+      locationId: existing.locationId,
+      action: 'STATUS_CHANGE',
+      entityType: 'employee',
+      entityId: existing.id,
+      ipAddress: req.ip,
+      userAgent: req.headers['user-agent'],
+      before: { status: existing.status, exitDate: existing.exitDate ?? null },
+      after: { status, exitDate, reason: reason || null, loginClosed: closing && closeAccount },
+    });
 
     // Publish notification for status change
     const eventId = status === 'TERMINATED' ? 'EMP.RESIGNATION' : 'EMP.STATUS_CHANGED';

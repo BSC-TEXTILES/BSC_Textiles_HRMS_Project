@@ -703,7 +703,23 @@ router.get('/', authorize('VIEW'), async (req: AuthRequest, res) => {
 router.get('/employee/:employeeId', authorize('VIEW'), async (req: AuthRequest, res) => {
   try {
     const { employeeId } = req.params;
-    const limit = Number(req.query.limit || 14);
+    const requested = Number(req.query.limit || 14);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(Math.trunc(requested), 1), 366) : 14;
+
+    // VIEW is granted to every signed-in user, so scope explicitly: your own
+    // record, or (for non-employee roles) staff in your own location.
+    // SUPER_ADMIN / ADMIN see all locations.
+    const user = req.user!;
+    if (user.employeeId !== employeeId && user.role !== 'SUPER_ADMIN' && user.role !== 'ADMIN') {
+      if (user.role === 'EMPLOYEE' || user.role === 'SALES_EMPLOYEE') {
+        return res.status(403).json({ error: 'You can only view your own attendance.' });
+      }
+      const target = await prisma.employee.findUnique({ where: { id: employeeId } });
+      if (!target) return res.status(404).json({ error: 'Employee not found' });
+      if (!user.locationId || target.locationId !== user.locationId) {
+        return res.status(403).json({ error: 'This employee belongs to another location.' });
+      }
+    }
 
     const attendances = await prisma.attendance.findMany({
       where: { employeeId },

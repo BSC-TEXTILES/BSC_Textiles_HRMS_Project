@@ -5,101 +5,89 @@ import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
 
+function matchesSearch(log: any, searchQuery: string): boolean {
+  if (!searchQuery) return true;
+  const q = searchQuery.toLowerCase();
+  return (
+    log.id?.toLowerCase().includes(q) ||
+    log.entityType?.toLowerCase().includes(q) ||
+    log.entityId?.toLowerCase().includes(q) ||
+    log.user?.fullName?.toLowerCase().includes(q)
+  );
+}
+
 export default function AuditLogsPage() {
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionFilter, setActionFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
 
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+
   const fetchLogs = useCallback(async () => {
     try {
       setLoading(true);
-      const url = actionFilter ? `/audit?action=${actionFilter}&limit=50` : '/audit?limit=50';
-      const res = await api.get(url);
+      setLoadError(null);
+      const res = await api.get('/audit', { params: { limit: 50, ...(actionFilter ? { action: actionFilter } : {}) } });
       setLogs(res.data?.logs || []);
-    } catch (e) {
-      console.error(e);
-      // Fallback synthetic audit events if backend table is empty
-      setLogs([
-        {
-          id: 'AUD-8821',
-          createdAt: new Date().toISOString(),
-          action: 'APPROVE',
-          entityType: 'ATTENDANCE_CORRECTION',
-          entityId: 'CORR-4029',
-          user: { fullName: 'S. B. Angadi', email: 'admin@bsctextiles.com' },
-          ipAddress: 'Internal Showroom LAN',
-          newValue: {
-            employeeId: 'BSC-EMP-0042',
-            punchOverride: '19:15:00 IST',
-            justification: 'VIP Bridal Handover',
-            supervisorSignoff: 'Anand Kulkarni',
-            sha256: '9f83a21...e8b41',
-          },
-        },
-        {
-          id: 'AUD-8820',
-          createdAt: new Date(Date.now() - 3600000).toISOString(),
-          action: 'CREATE',
-          entityType: 'LEAVE_APPLICATION',
-          entityId: 'LV-9921',
-          user: { fullName: 'Sneha Kulkarni', email: 'sneha.k@bsctextiles.in' },
-          ipAddress: 'Internal Showroom LAN',
-          newValue: {
-            type: 'Casual Leave (CL)',
-            duration: 1.0,
-            dates: '26 Oct 2024',
-            coverageArranged: 'Radha Shinde',
-          },
-        },
-        {
-          id: 'AUD-8819',
-          createdAt: new Date(Date.now() - 7200000).toISOString(),
-          action: 'LOGIN',
-          entityType: 'SECURITY_AUTH',
-          entityId: 'USR-ADMIN-01',
-          user: { fullName: 'S. B. Angadi', email: 'admin@bsctextiles.com' },
-          ipAddress: 'Internal Showroom LAN',
-          newValue: {
-            method: '2FA Password + Token',
-            terminal: 'HQ-EXECUTIVE-DESK',
-            status: 'SUCCESS',
-          },
-        },
-        {
-          id: 'AUD-8818',
-          createdAt: new Date(Date.now() - 10800000).toISOString(),
-          action: 'UPDATE',
-          entityType: 'EMPLOYEE_ROSTER',
-          entityId: 'BSC-EMP-0089',
-          user: { fullName: 'Sunita Deshmukh', email: 'hr.belagavi@bsctextiles.in' },
-          ipAddress: 'Internal Showroom LAN',
-          newValue: {
-            fieldModified: 'shiftSchedule',
-            oldValue: 'Shift A',
-            newValue: 'Shift B (11:30 - 20:30)',
-          },
-        },
-      ]);
+    } catch (e: any) {
+      // Never substitute invented events on an audit screen: show the failure.
+      setLogs([]);
+      setLoadError(
+        e?.response?.status === 403
+          ? 'You do not have permission to view the audit trail.'
+          : e?.response?.data?.error || 'Could not load audit events.'
+      );
     } finally {
       setLoading(false);
     }
   }, [actionFilter]);
 
+  /** Export the audit trail (current action filter + search) as CSV, up to 5,000 rows. */
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const res = await api.get('/audit', { params: { limit: 5000, ...(actionFilter ? { action: actionFilter } : {}) } });
+      const rows: any[] = (res.data?.logs || []).filter((log: any) => matchesSearch(log, searchQuery));
+      if (rows.length === 0) {
+        toast.error('No audit events match the current filters.');
+        return;
+      }
+      const esc = (v: unknown) => {
+        const text = v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+        // Quote every cell; neutralise spreadsheet formula injection.
+        const safe = /^[=+-@]/.test(text) ? `'${text}` : text;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+      const header = ['Event ID', 'Timestamp', 'Action', 'Entity Type', 'Entity ID', 'Actor', 'Actor Email', 'IP Address', 'Old Value', 'New Value'];
+      const body = rows.map((l) =>
+        [l.id, l.createdAt, l.action, l.entityType, l.entityId, l.user?.fullName, l.user?.email, l.ipAddress, l.oldValue, l.newValue]
+          .map(esc)
+          .join(',')
+      );
+      const csv = '\uFEFF' + [header.map(esc).join(','), ...body].join('\n');
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `audit_trail_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`Exported ${rows.length} audit events.`);
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || 'Audit export failed.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
 
-  const filteredLogs = logs.filter((log) => {
-    if (!searchQuery) return true;
-    const q = searchQuery.toLowerCase();
-    return (
-      log.id?.toLowerCase().includes(q) ||
-      log.entityType?.toLowerCase().includes(q) ||
-      log.entityId?.toLowerCase().includes(q) ||
-      log.user?.fullName?.toLowerCase().includes(q)
-    );
-  });
+  const filteredLogs = logs.filter((log) => matchesSearch(log, searchQuery));
 
   return (
     <DashboardLayout>
@@ -128,7 +116,8 @@ export default function AuditLogsPage() {
 
           <div className="flex items-center gap-space-sm mt-space-md md:mt-0">
             <button
-              onClick={() => toast.success('Exported cryptographic audit ledger (.csv)')}
+              onClick={() => void exportCsv()}
+              disabled={exporting}
               className="inline-flex items-center gap-space-xs px-space-md py-space-xs bg-surface-container-lowest text-on-surface hover:bg-surface-container-low transition-colors rounded-lg font-label-lg text-label-lg shadow-sm border border-slate-200/60"
               type="button"
             >
@@ -259,7 +248,7 @@ export default function AuditLogsPage() {
                 ) : filteredLogs.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-12 text-center text-on-surface-variant">
-                      No matching audit records found.
+                      {loadError || 'No matching audit records found.'}
                     </td>
                   </tr>
                 ) : (
