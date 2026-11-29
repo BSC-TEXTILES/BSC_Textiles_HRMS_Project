@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
+import EmployeeFaceEnrollmentUpload from '@/components/employees/EmployeeFaceEnrollmentUpload';
 
 type PoseType = 'STRAIGHT' | 'LEFT' | 'RIGHT' | 'UP_DOWN';
 
@@ -968,17 +969,39 @@ export default function CreateEmployeePage() {
 
           {/* TAB 2: Face Biometric Enrollment */}
           {activeTab === 'biometric' && (
-            <div className="bg-white dark:bg-slate-900 rounded-xl p-6 shadow-sm border border-slate-200 dark:border-slate-800 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                <div>
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                    <ScanFace className="w-5 h-5 text-sky-600" />
-                    Multi-Angle Live Camera Face Enrollment
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                    Capture 3-4 poses (Straight, Left, Right, Up/Down) with anti-spoof liveness verification.
-                  </p>
-                </div>
+            <div className="space-y-6">
+              {/* Primary Face Profile Upload & Camera Capture Component */}
+              <EmployeeFaceEnrollmentUpload
+                employeeName={formData.fullName || 'New Employee'}
+                employeeCode={formData.employeeCode}
+                initialPhotoUrl={formData.photoUrl || null}
+                showSaveButton={false}
+                onEnrollmentComplete={(res) => {
+                  setFormData((prev) => ({ ...prev, photoUrl: res.photoBase64 }));
+                  setCapturedSamples((prev) => ({
+                    ...prev,
+                    STRAIGHT: {
+                      embedding: res.embedding,
+                      quality: res.quality.score,
+                      liveness: res.liveness.score,
+                      preview: res.photoBase64,
+                    },
+                  }));
+                }}
+              />
+
+              {/* Multi-Angle Secondary Poses */}
+              <div className="bg-white dark:bg-slate-900 rounded-xl p-6 shadow-sm border border-slate-200 dark:border-slate-800 space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
+                  <div>
+                    <h2 className="text-base font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                      <ScanFace className="w-5 h-5 text-sky-600" />
+                      Multi-Angle Face Registration (Optional Poses)
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      Capture additional angles (Left, Right, Up/Down) for enhanced 3D recognition accuracy.
+                    </p>
+                  </div>
 
                 <div className="flex items-center gap-2">
                   {!cameraActive ? (
@@ -1169,7 +1192,8 @@ export default function CreateEmployeePage() {
                 </button>
               </div>
             </div>
-          )}
+          </div>
+        )}
 
           {/* TAB 3: Compensation & Bank Details */}
           {activeTab === 'compensation' && (

@@ -1372,40 +1372,29 @@ router.get('/:id/profile-pdf', authorize('VIEW'), async (req: AuthRequest, res) 
   }
 });
 
-// POST /:id/photo - Upload and save profile photo
+// POST /:id/photo - Upload and save profile photo and biometric face enrollment
 router.post('/:id/photo', authorize('EDIT'), async (req: AuthRequest, res) => {
   try {
     const employeeId = req.params.id;
-    const { photoBase64 } = req.body;
+    const { photoBase64, embedding, qualityScore, livenessScore, pose } = req.body;
 
     if (!photoBase64 || typeof photoBase64 !== 'string') {
       return res.status(400).json({ error: 'Missing photoBase64 data in request body' });
     }
 
-    const matches = photoBase64.match(/^data:image\/(jpeg|png|webp);base64,(.+)$/);
-    if (!matches) {
-      return res.status(400).json({ error: 'Invalid photo format. Accepted types: JPG, PNG, WebP.' });
-    }
+    const result = await FaceRecognitionService.enrollPhotoAndDescriptor({
+      employeeId,
+      photoBase64,
+      embedding,
+      qualityScore,
+      livenessScore,
+      pose,
+    });
 
-    const buffer = Buffer.from(matches[2], 'base64');
-    if (buffer.length > 2 * 1024 * 1024) {
-      return res.status(400).json({ error: 'Photo exceeds maximum allowed size of 2 MB' });
-    }
-
-    const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
-    const empName = employee?.fullName || 'Employee';
-    const empCode = employee?.employeeCode || employeeId;
-
-    const userFolders = UserUploadService.ensureUserFolder(empName, empCode);
-    for (const folder of userFolders) {
-      const photoPath = path.join(folder, 'photos', 'avatar.png');
-      await fs.writeFile(photoPath, buffer);
-    }
-
-    return res.json({ success: true, message: 'Profile photo uploaded successfully' });
+    return res.json(result);
   } catch (error: any) {
     console.error('[Employee Photo Upload Error]:', error);
-    return res.status(500).json({ error: 'Failed to save profile photo' });
+    return res.status(500).json({ error: error?.message || 'Failed to save profile photo' });
   }
 });
 
@@ -1413,7 +1402,12 @@ router.post('/:id/photo', authorize('EDIT'), async (req: AuthRequest, res) => {
 router.get('/:id/photo', async (req: AuthRequest, res) => {
   try {
     const employeeId = req.params.id;
-    const employee = await prisma.employee.findUnique({ where: { id: employeeId } });
+    const [empRows]: any = await pool.query(
+      'SELECT id, employeeCode, fullName FROM employee WHERE id = ? OR employeeCode = ? LIMIT 1',
+      [employeeId, employeeId]
+    ).catch(() => [[]]);
+
+    const employee = empRows?.[0];
     const empName = employee?.fullName || 'Employee';
     const empCode = employee?.employeeCode || employeeId;
 
@@ -1425,6 +1419,12 @@ router.get('/:id/photo', async (req: AuthRequest, res) => {
         return res.sendFile(photoPath);
       } catch {}
     }
+
+    const fallbackPath = path.resolve(process.cwd(), 'uploads', 'photos', `${empCode}_avatar.png`);
+    try {
+      await fs.access(fallbackPath);
+      return res.sendFile(fallbackPath);
+    } catch {}
 
     return res.status(404).json({ error: 'Profile photo not found' });
   } catch (error: any) {

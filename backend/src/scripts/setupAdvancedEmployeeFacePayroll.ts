@@ -175,19 +175,27 @@ export async function setupAdvancedEmployeeFacePayroll(options?: { schemaOnly?: 
       console.warn('[setupAdvancedSchema] faceprofile column check notice:', e?.message || e);
     }
 
-    // 9. Ensure default Davanagere kiosk terminal device is registered with PIN 1234
+    // 9. Ensure canonical kiosk terminals (DAV, BEL, SHI) are registered with default PIN 1234
     try {
-      const [kioskRows]: any = await conn.query("SELECT id FROM kiosk_device WHERE deviceCode = 'DAV-KIOSK-01' LIMIT 1");
-      if (!kioskRows || kioskRows.length === 0) {
-        const [locRows]: any = await conn.query("SELECT id FROM location WHERE code = 'DAV' OR name LIKE '%Davanagere%' LIMIT 1");
-        const davLocId = locRows?.[0]?.id || 'cmuwszr9500021vdtxscy3nsc';
-        const pinHash = crypto.createHash('sha256').update('1234').digest('hex');
-        await conn.query(
-          `INSERT INTO kiosk_device (id, deviceCode, name, locationId, pinHash, status, lastHeartbeat, createdAt, updatedAt)
-           VALUES ('kiosk_dav_01', 'DAV-KIOSK-01', 'Davanagere Main Entrance Kiosk', ?, ?, 'ACTIVE', NOW(3), NOW(3), NOW(3))`,
-          [davLocId, pinHash]
-        );
-        console.log('[setupAdvancedSchema] Default kiosk terminal DAV-KIOSK-01 initialized.');
+      const pinHash = crypto.createHash('sha256').update('1234').digest('hex');
+      const kiosks = [
+        { id: 'kiosk_dav_01', code: 'DAV-KIOSK-01', locCode: 'DAV', name: 'Davanagere Main Entrance Kiosk', fallbackCuid: 'cmuzam5fr00024n4p4izbomev' },
+        { id: 'kiosk_bel_01', code: 'BEL-KIOSK-01', locCode: 'BEL', name: 'Belagavi Main Entrance Kiosk', fallbackCuid: 'cmuzam5fe00014n4pq25hkcww' },
+        { id: 'kiosk_shi_01', code: 'SHI-KIOSK-01', locCode: 'SHI', name: 'Shivamogga Main Entrance Kiosk', fallbackCuid: 'cmuzam5g400034n4p89o33l8e' },
+      ];
+
+      for (const k of kiosks) {
+        const [kioskRows]: any = await conn.query('SELECT id FROM kiosk_device WHERE deviceCode = ? LIMIT 1', [k.code]);
+        if (!kioskRows || kioskRows.length === 0) {
+          const [locRows]: any = await conn.query('SELECT id FROM location WHERE code = ? LIMIT 1', [k.locCode]);
+          const locationId = locRows?.[0]?.id || k.fallbackCuid;
+          await conn.query(
+            `INSERT INTO kiosk_device (id, deviceCode, name, locationId, pinHash, status, lastHeartbeat, createdAt, updatedAt)
+             VALUES (?, ?, ?, ?, ?, 'ACTIVE', NOW(3), NOW(3), NOW(3))`,
+            [k.id, k.code, k.name, locationId, pinHash]
+          );
+          console.log(`[setupAdvancedSchema] Canonical kiosk terminal ${k.code} initialized.`);
+        }
       }
     } catch (e: any) {
       console.warn('[setupAdvancedSchema] default kiosk device seed notice:', e?.message || e);

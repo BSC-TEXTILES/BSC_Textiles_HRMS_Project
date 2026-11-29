@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
+import EmployeeFaceEnrollmentUpload from '@/components/employees/EmployeeFaceEnrollmentUpload';
 
 type PoseType = 'STRAIGHT' | 'RIGHT' | 'LEFT' | 'UP_DOWN';
 
@@ -40,6 +41,7 @@ export default function FaceRegistrationPage() {
   const [adminPin, setAdminPin] = useState('');
   const [enrolling, setEnrolling] = useState(false);
   const [enrollmentComplete, setEnrollmentComplete] = useState(false);
+  const [enrollMode, setEnrollMode] = useState<'upload' | 'multi_angle'>('upload');
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -323,29 +325,44 @@ export default function FaceRegistrationPage() {
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-slate-500">Progress:</span>
-                      <span className="text-xs font-bold text-sky-600 bg-sky-100 dark:bg-sky-950 px-2.5 py-1 rounded-full">
-                        {Object.keys(capturedSamples).length} / 4 Poses
-                      </span>
+                      <div className="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setEnrollMode('upload')}
+                          className={`px-3 py-1.5 rounded-lg transition-colors ${
+                            enrollMode === 'upload'
+                              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                          }`}
+                        >
+                          Upload Photo / Snapshot
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEnrollMode('multi_angle')}
+                          className={`px-3 py-1.5 rounded-lg transition-colors ${
+                            enrollMode === 'multi_angle'
+                              ? 'bg-white dark:bg-slate-900 text-sky-600 dark:text-sky-400 shadow-sm'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                          }`}
+                        >
+                          4-Angle 3D Camera
+                        </button>
+                      </div>
                     </div>
                   </div>
 
-                  {enrollmentComplete ? (
-                    <div className="text-center py-16 bg-emerald-500/5 rounded-xl border border-emerald-500/20">
-                      <CheckCircle2 className="w-16 h-16 text-emerald-500 mx-auto mb-4" />
-                      <h3 className="text-2xl font-bold text-slate-900 dark:text-white">
-                        Biometric Face Profile Enrolled
-                      </h3>
-                      <p className="text-sm text-slate-500 dark:text-slate-400 mt-2 max-w-md mx-auto">
-                        High-confidence multi-angle facial template generated and encrypted. Employee can now use face attendance at all BSC showrooms.
-                      </p>
-                      <button
-                        onClick={resetEnrollment}
-                        className="mt-6 px-6 py-2.5 bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 text-white text-sm font-semibold rounded-lg shadow"
-                      >
-                        Enroll Another Pose / Angle
-                      </button>
-                    </div>
+                  {enrollMode === 'upload' ? (
+                    <EmployeeFaceEnrollmentUpload
+                      employeeId={selectedEmployee.id}
+                      employeeName={selectedEmployee.fullName}
+                      employeeCode={selectedEmployee.employeeCode}
+                      initialPhotoUrl={selectedEmployee.photoUrl || null}
+                      showSaveButton={true}
+                      onEnrollmentComplete={() => {
+                        toast.success(`Face profile updated for ${selectedEmployee.fullName}!`);
+                      }}
+                    />
                   ) : (
                     <div>
                       {/* Video Camera View with Frame */}

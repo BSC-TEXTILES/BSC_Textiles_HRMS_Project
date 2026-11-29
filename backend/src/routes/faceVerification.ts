@@ -319,6 +319,32 @@ router.get(['/stats', '/stats/:locationId'], authorize('VIEW'), async (req: Auth
 });
 
 /**
+ * Single-Photo Face & Profile Image Enrollment
+ */
+router.post('/enroll', authorize('RECORD'), async (req: AuthRequest, res) => {
+  try {
+    const { employeeId, photoBase64, embedding, qualityScore, livenessScore, pose } = req.body || {};
+    if (!employeeId || !photoBase64) {
+      return res.status(400).json({ error: 'employeeId and photoBase64 are required' });
+    }
+
+    const result = await FaceRecognitionService.enrollPhotoAndDescriptor({
+      employeeId: String(employeeId),
+      photoBase64: String(photoBase64),
+      embedding,
+      qualityScore,
+      livenessScore,
+      pose,
+    });
+
+    return res.json(result);
+  } catch (error: any) {
+    console.error('Face enroll error:', error);
+    return res.status(500).json({ error: error?.message || 'Face enrollment failed' });
+  }
+});
+
+/**
  * Multi-Angle Face Registration (Straight, Right, Left, Up/Down)
  */
 router.post('/register-multi', authorize('RECORD'), async (req: AuthRequest, res) => {
