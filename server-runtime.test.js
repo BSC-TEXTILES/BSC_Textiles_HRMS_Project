@@ -30,6 +30,10 @@ test('unified startup binds before loading frameworks and uses no child process 
     require(name) {
       if (name === 'node:http') return { createServer(fn) { requestHandler = fn; return server; } };
       if (name === 'node:path') return require('node:path');
+      // Node built-ins (e.g. node:fs for the startup build-info line) are not frameworks.
+      if (name === 'node:fs') return require('node:fs');
+      // Security-patch verifiers run before binding; they only touch node_modules files.
+      if (/[\\/]scripts[\\/]patch-[\w-]+\.cjs$/.test(name)) return {};
       if (name === './server-routing') return { isBackendRequest };
       if (name === 'dotenv') return { config() {} };
       assert.ok(bound, 'listener must be bound before framework loading');

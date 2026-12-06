@@ -56,6 +56,8 @@ export default function OfficeAttendanceKioskPage() {
   const lastStableTimeRef = useRef<number>(0);
   const autoTriggerLockRef = useRef<boolean>(false);
   const syncQueueRef = useRef<() => Promise<void>>(async () => {});
+  // Latest punch handler, read by the auto-capture interval so it never calls a stale closure.
+  const recognizeAndPunchRef = useRef<(embedding?: number[]) => Promise<void>>(async () => {});
 
   // Live Clock (Asia/Kolkata IST)
   useEffect(() => {
@@ -307,6 +309,7 @@ export default function OfficeAttendanceKioskPage() {
       setIsProcessing(false);
     }
   };
+  recognizeAndPunchRef.current = handleRecognizeAndPunch;
 
   // Real-time automatic face detection loop in oval
   useEffect(() => {
@@ -335,7 +338,7 @@ export default function OfficeAttendanceKioskPage() {
 
         if (analysis.readyToCapture && !isProcessing && !autoTriggerLockRef.current) {
           autoTriggerLockRef.current = true;
-          handleRecognizeAndPunch(analysis.embedding);
+          void recognizeAndPunchRef.current(analysis.embedding);
         }
       } else {
         lastStableTimeRef.current = 0;

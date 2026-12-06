@@ -155,7 +155,7 @@ export function AttendanceHistoryPanel({ employeeId }: { employeeId: string }) {
     employeeId,
     'Could not load attendance records.'
   );
-  const rows = data || [];
+  const rows = useMemo(() => data || [], [data]);
 
   const summary = useMemo(() => {
     const matched = rows
@@ -303,7 +303,7 @@ export function BreakHistoryPanel({ employeeId }: { employeeId: string }) {
     employeeId,
     'Could not load break records.'
   );
-  const rows = data || [];
+  const rows = useMemo(() => data || [], [data]);
 
   const byType = useMemo(() => {
     const out: Record<string, { count: number; total: number; allowed: number; exceeded: number }> = {};
@@ -570,7 +570,7 @@ export function PayslipHistoryPanel({ employeeId }: { employeeId: string }) {
     employeeId,
     'Could not load payslips.'
   );
-  const rows = data || [];
+  const rows = useMemo(() => data || [], [data]);
 
   const downloadPdf = async (row: any) => {
     setDownloadingId(row.id);
