@@ -25,7 +25,7 @@ Start with the [project README](../../README.md) for the current modules, operat
 
 ## Architecture and functional guides
 
-- [Architecture](ARCHITECTURE.md) and [root architecture notes](../../ARCHITECTURE.md)
+- [Architecture](ARCHITECTURE.md) and [root architecture notes](../../documentation/ARCHITECTURE.md)
 - [Database sharding](DATABASE_SHARDING_ARCHITECTURE.md)
 - [Attendance flow](ATTENDANCE_FLOW.md)
 - [Bulk employee import](bulk_employee_import_guide.md)
@@ -42,7 +42,7 @@ Start with the [project README](../../README.md) for the current modules, operat
 - [Organization module report](reports/ORGANIZATION_MODULE_DELIVERY.md)
 - [Optimization report](OPTIMIZATION_REPORT.md)
 - [Project memory](PROJECT_MEMORY.md)
-- [Documentation changelog](CHANGELOG.md) and [root changelog](../../CHANGELOG.md)
+- [Documentation changelog](CHANGELOG.md) and [root changelog](../../documentation/CHANGELOG.md)
 - [Hiring change note](change-memory/2026-10-17-001-candidate-hiring-module.md)
 
 Reports and change-memory entries are point-in-time records. Executable scripts, route registration and migrations take precedence over older instructions. A historical test result is not evidence that the current live deployment passes.

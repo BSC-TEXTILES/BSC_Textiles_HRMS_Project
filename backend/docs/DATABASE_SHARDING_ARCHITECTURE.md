@@ -140,7 +140,7 @@ Accessible at `/admin/shards` by authorized Super Admins:
 ## 8. Development & Deployment Runbook
 
 ### Windows / Local Development Setup
-1. Ensure MySQL 8.0 is running locally on port 3306 (`.\start-mysql.ps1` or Windows Service).
+1. Ensure MySQL 8.0 is running locally on port 3306 (`.\scripts\start-mysql.ps1` or Windows Service).
 2. Apply the consolidated baseline and database migrations:
    ```powershell
    npm run db:schema

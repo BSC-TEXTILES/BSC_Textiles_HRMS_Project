@@ -11,11 +11,14 @@ Write-Host "  BSC Textiles HRMS - Starting Development Environment" -ForegroundC
 Write-Host "============================================================" -ForegroundColor Cyan
 Write-Host ""
 
+# Scripts live in scripts/; the project root is one level up.
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+
 # Check .env
-$envPath = Join-Path $PSScriptRoot ".env"
+$envPath = Join-Path $RepoRoot ".env"
 if (-not (Test-Path $envPath)) {
     Write-Warning ".env file not found. Creating from .env.example ..."
-    Copy-Item (Join-Path $PSScriptRoot ".env.example") $envPath
+    Copy-Item (Join-Path $RepoRoot ".env.example") $envPath
 }
 
 # Make sure MySQL is up (backend cannot serve login without it)
@@ -28,7 +31,7 @@ if ($LASTEXITCODE -ne 0) {
 
 # Start both servers (root script runs backend + frontend together)
 Write-Host "Starting backend (:4000) and frontend (:3000) ..." -ForegroundColor Green
-Push-Location $PSScriptRoot
+Push-Location $RepoRoot
 try {
     npm run dev
 }

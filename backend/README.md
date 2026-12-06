@@ -61,7 +61,7 @@ Production normally uses root npm run build and npm start. A standalone compiled
 
 ~~~powershell
 npx tsx --test backend/src/tests/mysqlAdapter.test.ts backend/src/tests/sessionSchema.test.ts
-node --test server-runtime.test.js
+node --test ../tests/server-runtime.test.js   # run from backend/; from the repo root use tests/server-runtime.test.js
 ~~~
 
 Live/seed-based tests require an isolated environment. Read [security policy](../SECURITY.md), [RBAC](docs/RBAC.md), [testing](docs/TESTING.md) and [session deployment recovery](docs/SESSION-DEPLOYMENT.md). Preserve password/encryption secrets needed for existing data.

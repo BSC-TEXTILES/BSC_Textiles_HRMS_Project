@@ -82,12 +82,9 @@ export async function executeCleanAndSync() {
   // 1. Locate and read HRXL.xlsx
   console.log('Step 1: Reading Excel file HRXL.xlsx...');
   const possiblePaths = [
-    path.resolve(process.cwd(), 'HRXL.xlsx'),
-    path.resolve(process.cwd(), '../HRXL.xlsx'),
-    path.resolve(__dirname, '../../../../HRXL.xlsx'),
-    path.resolve(__dirname, '../../../HRXL.xlsx'),
-    path.resolve(__dirname, '../../HRXL.xlsx'),
-    'c:\\BSC_Textiles_HRMS_Project\\BSC_Textiles_HRMS_Project\\HRXL.xlsx'
+    ...(process.env.HRXL_PATH ? [path.resolve(process.env.HRXL_PATH)] : []),
+    path.resolve(process.cwd(), 'database/seeds/HRXL.xlsx'),    // run from project root
+    path.resolve(process.cwd(), '../database/seeds/HRXL.xlsx'), // run from backend/
   ];
   const excelPath = possiblePaths.find((p) => fs.existsSync(p));
   if (!excelPath) {

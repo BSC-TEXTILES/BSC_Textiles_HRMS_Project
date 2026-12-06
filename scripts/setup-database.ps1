@@ -63,7 +63,7 @@ if (-not $dbReady) {
 Write-Host "Database '$DatabaseName' is ready." -ForegroundColor Green
 
 # --- 3. Apply Native MySQL 8.0 schema + seed -------------------------------
-Push-Location $PSScriptRoot
+Push-Location (Split-Path -Parent $PSScriptRoot)  # project root (this script lives in scripts/)
 try {
     # schema.sql is the authoritative consolidated baseline; migrations 001-027
     # assume it. Applying migrations alone yields tables missing columns that

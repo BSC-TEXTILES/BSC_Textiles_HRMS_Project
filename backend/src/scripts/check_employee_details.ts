@@ -3,7 +3,8 @@ import { pool } from '../nativeDb.js';
 
 async function main() {
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.readFile('../HRXL.xlsx');
+  // Run from backend/ (npm workspace cwd); the roster lives in database/seeds/.
+  await wb.xlsx.readFile(process.env.HRXL_PATH || '../database/seeds/HRXL.xlsx');
   const sheet = wb.getWorksheet(1);
   if (!sheet) throw new Error('Sheet1 not found');
 

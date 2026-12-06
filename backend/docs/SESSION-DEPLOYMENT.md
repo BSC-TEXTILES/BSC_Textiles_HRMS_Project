@@ -112,6 +112,6 @@ Regression checks (no production data or real credentials required):
 
 ```sh
 npx tsx --test backend/src/tests/mysqlAdapter.test.ts frontend/src/tests/sessionProxy.test.ts
-node --test server-runtime.test.js
+node --test tests/server-runtime.test.js
 npm run build
 ```

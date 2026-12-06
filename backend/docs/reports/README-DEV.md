@@ -10,7 +10,7 @@
 
 ```powershell
 # 1. Start MySQL + create database + apply native MySQL schema + seed users
-.\setup-database.ps1
+.\scripts\setup-database.ps1
 
 # 2. Start development servers (backend :4000, frontend :3000)
 npm run dev
@@ -40,7 +40,7 @@ Two things that used to break the sync and are now required configuration:
 * `setup-database.ps1` applies `schema.sql` before the migration chain; the
   migrations alone leave `employee` missing columns the rest of the app reads.
 
-> After a reboot, just run `.\start-mysql.ps1` (or `.\start-dev.ps1`, which
+> After a reboot, just run `.\scripts\start-mysql.ps1` (or `.\scripts\start-dev.ps1`, which
 > calls it) before `npm run dev` - MySQL runs as a background process, not as
 > a Windows service.
 
@@ -91,10 +91,10 @@ table; use the `rbac.*` accounts above. New accounts are created with status
 ## Troubleshooting
 
 ### Login returns 500 / "Can't reach database server at localhost:3306"
-MySQL is not running → `.\start-mysql.ps1`
+MySQL is not running → `.\scripts\start-mysql.ps1`
 
 ### Login returns 401 "Invalid credentials"
-- The `user` table is missing or unseeded → `.\setup-database.ps1`
+- The `user` table is missing or unseeded → `.\scripts\setup-database.ps1`
 - All test users use `password123`
 - Check the account exists: `SELECT email, isActive FROM bsc_textiles_hrms.user;`
 
@@ -116,7 +116,7 @@ taskkill /PID <PID> /F
 
 ### Reset the database from scratch
 ```powershell
-.\setup-database.ps1    # runs native MySQL migrations + seeds baseline users
+.\scripts\setup-database.ps1    # runs native MySQL migrations + seeds baseline users
 ```
 
 ## Project Structure
@@ -127,10 +127,10 @@ taskkill /PID <PID> /F
 ├── database/           # Native MySQL 8.0 schema, versioned migrations & seeds
 ├── docker-compose.yml  # Optional Docker setup (requires Docker Desktop)
 ├── .env                # Backend + Database environment configuration
-├── start-mysql.ps1     # Start mysqld background process on :3306
-├── setup-database.ps1  # MySQL check + native migration + seed
-├── start-dev.ps1       # MySQL check + start both servers
-└── start-dev.ps1 / npm run dev
+├── scripts/start-mysql.ps1     # Start mysqld background process on :3306
+├── scripts/setup-database.ps1  # MySQL check + native migration + seed
+├── scripts/start-dev.ps1       # MySQL check + start both servers
+└── scripts/start-dev.ps1 / npm run dev
 ```
 
 ## Useful Commands

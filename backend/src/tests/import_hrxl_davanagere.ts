@@ -58,7 +58,8 @@ async function runImport() {
   console.log('Starting Davanagere Employee Master Import from HRXL.xlsx...');
 
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.readFile('d:/BSC Textiles HRMS/HRXL.xlsx');
+  // Run from backend/ (npm workspace cwd); the roster lives in database/seeds/.
+  await workbook.xlsx.readFile(process.env.HRXL_PATH || '../database/seeds/HRXL.xlsx');
   const sheet = workbook.getWorksheet('Sheet1') || workbook.worksheets[0];
 
   const excelEmployees: RawExcelEmployee[] = [];

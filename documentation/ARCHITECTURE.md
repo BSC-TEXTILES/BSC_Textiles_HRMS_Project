@@ -115,15 +115,18 @@ BSC-Textiles-HRMS/
 │   ├── package.json
 │   └── README.md
 │
-├── docs/                         # Documentation & Change Memory
-│   ├── change-memory/            # Chronological, dated records of modifications
-│   └── project-memory/           # Historical system milestones
-├── ARCHITECTURE.md               # This document
-├── TECHNICAL_REQUIREMENTS.md     # Technology stack & infrastructure specs
-├── API_DOCUMENTATION.md          # REST API contracts & endpoint specifications
-├── CHANGELOG.md                  # Release version history
+├── documentation/                # Project-level documentation
+│   ├── ARCHITECTURE.md           # This document
+│   └── CHANGELOG.md              # Release version history
+├── tests/                        # Root-level tests (unified server startup & routing)
+├── scripts/                      # Windows dev helpers (*.ps1) & install-time security patches
+├── server.js                     # Unified production entrypoint (one HTTP listener)
+├── server-routing.js             # Express vs Next.js request dispatch
 ├── README.md                     # Project installation & quickstart
+├── SECURITY.md                   # Security policy (kept at root for GitHub)
 └── .gitignore                    # Version control exclusions
+
+Module-level guides, design notes and dated change records live in `backend/docs/`.
 ```
 
 ---

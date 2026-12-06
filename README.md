@@ -9,7 +9,7 @@ This guide describes the source as of **15 November 2026**. Features present in 
 - [Frontend](frontend/README.md), [backend](backend/README.md) and [database](database/README.md) workspace guides.
 - [Documentation library](backend/docs/README.md) for detailed functional and operational guides.
 - [Current Hostinger/session recovery](backend/docs/SESSION-DEPLOYMENT.md).
-- [Edge connector](backend/connector/README.md), [security policy](SECURITY.md) and [change history](CHANGELOG.md).
+- [Edge connector](backend/connector/README.md), [security policy](SECURITY.md) and [change history](documentation/CHANGELOG.md).
 
 ## Technology and layout
 
@@ -39,6 +39,10 @@ backend/connector/         Showroom LAN-to-cloud punch forwarder
 backend/docs/              Operational guides, design notes and reports
 database/migrations/       Versioned MySQL changes
 database/scripts/          Migration, schema, seed and maintenance commands
+database/seeds/            Seed datasets, including the HRXL.xlsx employee roster
+documentation/             Architecture notes and change history
+tests/                     Root-level tests (unified server startup and routing)
+scripts/                   Windows dev helpers (setup-database.ps1, start-dev.ps1, start-mysql.ps1) and install-time security patches
 storage/ and uploads/      Runtime file storage
 .env.example               Configuration template; real secrets stay private
 ~~~
@@ -257,7 +261,7 @@ A push delivers source code; it does not update hosting secrets, restore databas
 Startup/session regression checks:
 
 ~~~powershell
-node --test server-runtime.test.js
+node --test tests/server-runtime.test.js
 npx tsx --test backend/src/tests/mysqlAdapter.test.ts frontend/src/tests/sessionProxy.test.ts backend/src/tests/sessionSchema.test.ts
 npm run build
 ~~~
@@ -274,4 +278,4 @@ Live and seed-based tests require isolated test data and their external services
 - Device mode controls, fixture flags and quarantine changes distinguish production evidence from test state.
 - Later migrations cover hiring, workforce events, employee identifier reconciliation, custody assets and Super Admin role reconciliation, currently through 048.
 
-See [migrations](database/migrations), [change history](CHANGELOG.md) and [documentation](backend/docs/README.md). Historical reports are point-in-time records, not current production certification.
+See [migrations](database/migrations), [change history](documentation/CHANGELOG.md) and [documentation](backend/docs/README.md). Historical reports are point-in-time records, not current production certification.

@@ -31,7 +31,7 @@ $mysqld = Join-Path $binDir "mysqld.exe"
 # it never conflicts with that service.
 
 # --- Logging helper (append to logs\mysql-startup.log) ----------------------
-$scriptDir = $PSScriptRoot
+$scriptDir = Split-Path -Parent $PSScriptRoot  # project root (this script lives in scripts/)
 $logDir = Join-Path $scriptDir "logs"
 if (-not (Test-Path $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
 $logFile = Join-Path $logDir "mysql-startup.log"
