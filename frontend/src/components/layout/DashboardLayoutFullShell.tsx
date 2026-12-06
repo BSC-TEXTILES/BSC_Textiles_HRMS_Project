@@ -10,6 +10,7 @@ import api from '@/lib/api';
 import { useNotifications } from '@/context/NotificationContext';
 import { GlobalHeaderSearch } from '@/components/layout/GlobalHeaderSearch';
 import { SiteFooter } from '@/components/layout/SiteFooter';
+import { QuickJump, QuickJumpButton } from '@/components/layout/QuickJump';
 import { useDashboardShellContext } from '@/context/DashboardShellContext';
 import {
   Bell,
@@ -625,6 +626,9 @@ export function DashboardLayoutFullShell({
 
         {/* Right Header Cluster */}
         <div className="flex items-center gap-2.5 sm:gap-3.5">
+          {/* Quick Jump (Ctrl+K) */}
+          <QuickJumpButton />
+
           {/* Real-time Clock */}
           <div className="hidden md:flex flex-col text-right pr-2">
             <div className="flex items-center gap-1.5 justify-end">
@@ -824,6 +828,8 @@ export function DashboardLayoutFullShell({
         </div>
         <SiteFooter />
       </main>
+
+      <QuickJump navigation={visibleNavigation} />
     </div>
   );
 }
