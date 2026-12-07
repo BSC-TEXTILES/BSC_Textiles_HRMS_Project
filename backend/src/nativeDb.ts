@@ -46,6 +46,10 @@ console.log(
   `[Database] Engine: ${isPostgres ? 'PostgreSQL (Supabase Cloud)' : isMysql ? 'MySQL' : 'SQLite'} (DB_TYPE=${dbType || '<unset>'}, VERCEL=${Boolean(process.env.VERCEL)})`
 );
 
+export const dbIsMysql = isMysql;
+export const dbIsSqlite = isSqlite;
+export const dbIsPostgres = isPostgres;
+
 export const mysqlPool: Pool = isMysql
   ? createAdaptiveMysqlPool(connectionUri)
   : (null as unknown as Pool);

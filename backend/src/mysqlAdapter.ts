@@ -81,6 +81,7 @@ export function buildMysqlPoolOptions(uriOrConfig?: string, fallbackDb?: string)
     dateStrings: ['DATE'],
     timezone: '+05:30',
     multipleStatements: true,
+    allowPublicKeyRetrieval: true,
   };
 
   if (explicitSocket && ['localhost', '127.0.0.1', '::1'].includes(host)) {

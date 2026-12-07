@@ -31,6 +31,7 @@ export const pool = mysql.createPool({
   dateStrings: false,
   timezone: '+05:30', // Authoritative Asia/Kolkata timezone
   multipleStatements: true,
+  allowPublicKeyRetrieval: true,
 });
 
 export async function query<T = any>(sql: string, params: any[] = []): Promise<T[]> {

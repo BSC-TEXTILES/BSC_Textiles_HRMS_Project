@@ -46,10 +46,10 @@ INSERT OR REPLACE INTO attendancerules (id, locationId, loginTime, logoutTime, g
 
 -- 7. USERS (Bcrypt hash for password123: $2a$10$o6v9t7t29L/wz6M4g4z7v.Y9h0y7J8t7p9v3j7k5m1n8q4r7s8t9u)
 -- Using universal hash compatible with bcryptjs: $2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy -> 'password123'
-INSERT OR REPLACE INTO user (id, email, passwordHash, fullName, role, locationId, isActive) VALUES
-('usr_superadmin', 'admin@bsctextiles.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Super Admin BSC', 'SUPER_ADMIN', 'loc_davanagere', 1),
-('usr_hr_kavita', 'kavita.bhat@bsctextiles.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Kavita Bhat', 'HR_EXECUTIVE', 'loc_davanagere', 1),
-('usr_floor_dav2', 'fm.kids@bsctextiles.com', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Ramesh Patil', 'FLOOR_MANAGER', 'loc_davanagere', 1);
+INSERT OR REPLACE INTO user (id, email, loginId, passwordHash, fullName, role, locationId, isActive, tokenVersion) VALUES
+('usr_superadmin', 'admin@bsctextiles.com', 'admin', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Super Admin BSC', 'SUPER_ADMIN', 'loc_davanagere', 1, 0),
+('usr_hr_kavita', 'kavita.bhat@bsctextiles.com', 'kavita', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Kavita Bhat', 'HR_EXECUTIVE', 'loc_davanagere', 1, 0),
+('usr_floor_dav2', 'fm.kids@bsctextiles.com', 'ramesh', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 'Ramesh Patil', 'FLOOR_MANAGER', 'loc_davanagere', 1, 0);
 
 -- 8. EMPLOYEES (Including Reference Employee 1372 Sadashiva Lingarajappa Hadimani)
 INSERT OR REPLACE INTO employee (
@@ -135,3 +135,15 @@ INSERT OR REPLACE INTO showroom_footfall (id, locationId, countDate, hourSlot, c
 INSERT OR REPLACE INTO visual_merchandising (id, locationId, floorId, auditDate, auditorName, score, observations, status) VALUES
 ('vm_001', 'loc_davanagere', 'flr_dav_g', '2026-10-10', 'Visual Team Hub', 96.5, 'Saree displays lighting calibrated, entrance mannequin styled in wedding silk', 'APPROVED'),
 ('vm_002', 'loc_davanagere', 'flr_dav_2', '2026-10-10', 'Visual Team Hub', 94.0, 'Kids wear section color coordinated and promotional banners mounted cleanly', 'APPROVED');
+
+-- 15. DATABASE SHARDS (Primary HQ shard for local development)
+INSERT OR REPLACE INTO database_shards (id, name, connectionString, isPrimary, status, region) VALUES
+('shard_hq', 'HQ Primary', 'sqlite:local', 1, 'ACTIVE', 'LOCAL');
+
+-- 16. JWT SIGNING KEY (Development key)
+INSERT OR REPLACE INTO jwt_signing_key (kid, algorithm, privateKey, publicKey, isActive, expiresAt) VALUES
+('dev-key-1', 'HS256', 'dev-secret-key', 'dev-secret-key', 1, '2099-12-31 23:59:59');
+
+-- 17. COOKIE CONSENT (Default version)
+INSERT OR REPLACE INTO cookie_consent (id, userId, necessary, analytics, marketing, preferences, version, ipAddress, userAgent) VALUES
+('consent_default', NULL, 1, 0, 0, 0, '2026-10', '127.0.0.1', 'System Default');

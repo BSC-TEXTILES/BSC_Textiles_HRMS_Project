@@ -273,7 +273,7 @@ export async function verifyCoreSchema(target: SqlRunner) {
   for (const table of CORE_TABLES) {
     await target.query(`SELECT 1 FROM \`${table}\` LIMIT 0`);
   }
-  await target.query('SELECT id, loginId, passwordHash, status, tokenVersion FROM `user` LIMIT 0');
+  await target.query('SELECT id, loginId, passwordHash, isActive, tokenVersion FROM `user` LIMIT 0');
   for (const table of ['cookie_consent', 'session', 'refresh_token']) {
     await target.query(`SELECT id FROM \`${table}\` LIMIT 0`);
   }

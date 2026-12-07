@@ -142,6 +142,7 @@ CREATE INDEX IF NOT EXISTS idx_employee_status ON employee(status);
 CREATE TABLE IF NOT EXISTS user (
   id TEXT PRIMARY KEY,
   email TEXT UNIQUE NOT NULL,
+  loginId TEXT UNIQUE,
   passwordHash TEXT NOT NULL,
   fullName TEXT NOT NULL,
   role TEXT NOT NULL DEFAULT 'EMPLOYEE',
@@ -150,6 +151,7 @@ CREATE TABLE IF NOT EXISTS user (
   employeeId TEXT,
   isActive INTEGER NOT NULL DEFAULT 1,
   lastLoginAt TEXT,
+  tokenVersion INTEGER NOT NULL DEFAULT 0,
   createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   FOREIGN KEY (locationId) REFERENCES location(id) ON DELETE SET NULL,
@@ -454,4 +456,135 @@ CREATE TABLE IF NOT EXISTS whatsapp_message_queue (
   errorMessage TEXT,
   createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
   updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 21. DATABASE SHARDS (for multi-tenant / hiring shard support)
+CREATE TABLE IF NOT EXISTS database_shards (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  connectionString TEXT NOT NULL,
+  isPrimary INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  region TEXT,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 22. COOKIE CONSENT
+CREATE TABLE IF NOT EXISTS cookie_consent (
+  id TEXT PRIMARY KEY,
+  userId TEXT,
+  necessary INTEGER NOT NULL DEFAULT 1,
+  analytics INTEGER NOT NULL DEFAULT 0,
+  marketing INTEGER NOT NULL DEFAULT 0,
+  preferences INTEGER NOT NULL DEFAULT 0,
+  version TEXT NOT NULL,
+  ipAddress TEXT,
+  userAgent TEXT,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 23. SESSIONS (Offline Local JWT/Session Cache)
+CREATE TABLE IF NOT EXISTS session (
+  id TEXT PRIMARY KEY,
+  userId TEXT NOT NULL,
+  locationId TEXT,
+  token TEXT NOT NULL,
+  expiresAt TEXT NOT NULL,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  FOREIGN KEY (userId) REFERENCES user(id) ON DELETE CASCADE
+);
+
+-- 24. REFRESH TOKENS
+CREATE TABLE IF NOT EXISTS refresh_token (
+  id TEXT PRIMARY KEY,
+  userId TEXT NOT NULL,
+  tokenHash TEXT NOT NULL,
+  expiresAt TEXT NOT NULL,
+  revoked INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  FOREIGN KEY (userId) REFERENCES user(id) ON DELETE CASCADE
+);
+
+-- 25. JWT SIGNING KEYS
+CREATE TABLE IF NOT EXISTS jwt_signing_key (
+  kid TEXT PRIMARY KEY,
+  algorithm TEXT NOT NULL,
+  privateKey TEXT NOT NULL,
+  publicKey TEXT NOT NULL,
+  isActive INTEGER NOT NULL DEFAULT 1,
+  expiresAt TEXT,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+-- 26. LATE ATTENDANCE RECORD (Dedicated Fine Ledger at ₹1.0/min)
+CREATE TABLE IF NOT EXISTS late_attendance_record (
+  id TEXT PRIMARY KEY,
+  employeeId TEXT NOT NULL,
+  locationId TEXT,
+  departmentId TEXT,
+  shiftId TEXT,
+  recordDate TEXT NOT NULL,
+  scheduledLogin TEXT,
+  actualPunchIn TEXT,
+  gracePeriodMinutes INTEGER DEFAULT 5,
+  lateSeconds INTEGER DEFAULT 0,
+  chargeableLateSeconds INTEGER DEFAULT 0,
+  fineCalculationType TEXT DEFAULT 'PER_MINUTE',
+  fineRate REAL DEFAULT 1.0000,
+  calculatedFine REAL DEFAULT 0.00,
+  approvedFine REAL DEFAULT 0.00,
+  waivedFine REAL DEFAULT 0.00,
+  finalFine REAL DEFAULT 0.00,
+  fineStatus TEXT DEFAULT 'NO_FINE',
+  approvalStatus TEXT DEFAULT 'PENDING',
+  payrollStatus TEXT DEFAULT 'NOT_APPLIED',
+  earlySeconds INTEGER DEFAULT 0,
+  earlyIncentive REAL DEFAULT 0.00,
+  managerRemarks TEXT,
+  reviewedById TEXT,
+  reviewedAt TEXT,
+  payrollRunId TEXT,
+  historyJson TEXT,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  FOREIGN KEY (employeeId) REFERENCES employee(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_lar_emp_date ON late_attendance_record(employeeId, recordDate);
+CREATE INDEX IF NOT EXISTS idx_lar_status ON late_attendance_record(approvalStatus);
+
+-- 27. KYC RECORDS
+CREATE TABLE IF NOT EXISTS kyc_records (
+  id TEXT PRIMARY KEY,
+  employeeId TEXT NOT NULL,
+  documentType TEXT NOT NULL,
+  documentNumber TEXT,
+  documentUrl TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING',
+  verifiedBy TEXT,
+  verifiedAt TEXT,
+  remarks TEXT,
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  FOREIGN KEY (employeeId) REFERENCES employee(id) ON DELETE CASCADE
+);
+
+-- 28. CUSTODY ASSETS
+CREATE TABLE IF NOT EXISTS custody_asset (
+  id TEXT PRIMARY KEY,
+  employeeId TEXT NOT NULL,
+  assetType TEXT NOT NULL,
+  assetName TEXT NOT NULL,
+  serialNumber TEXT,
+  assignedAt TEXT NOT NULL,
+  returnedAt TEXT,
+  conditionOnAssign TEXT,
+  conditionOnReturn TEXT,
+  status TEXT NOT NULL DEFAULT 'ASSIGNED',
+  createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+  FOREIGN KEY (employeeId) REFERENCES employee(id) ON DELETE CASCADE
 );

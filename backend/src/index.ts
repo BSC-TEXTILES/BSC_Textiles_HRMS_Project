@@ -55,6 +55,7 @@ import { UserUploadService } from './services/userUploadService.js';
 import { EmailNotificationService } from './services/emailNotificationService.js';
 import { ensureRbacReady } from './services/rbacService.js';
 import { ensureBaselineAccounts } from './services/baselineAccounts.js';
+import { dbIsMysql, dbIsSqlite, dbIsPostgres } from './nativeDb.js';
 
 const app = express();
 const httpServer: HttpServer = (globalThis as any).__HRMS_HTTP_SERVER || createServer(app);
@@ -367,27 +368,35 @@ if (!process.env.VERCEL) {
     // before applying module-specific schema/reference initialization.
     // Keep this pipeline sequential to avoid connection bursts and races.
     (async () => {
+      // Skip MySQL-specific tasks when using SQLite for local development
+      const isSqliteDev = dbIsSqlite;
+
       const tasks: Array<{ name: string; run: () => Promise<any> }> = [
-        { name: 'shardRegistry', run: () => shardManager.initialize() },
-        { name: 'setupViews', run: () => setupViews() },
-        { name: 'setupOrganizationHubs', run: () => setupOrganizationHubs() },
-        { name: 'setupDesignationsSchema', run: () => setupDesignationsSchema() },
-        { name: 'setupKycSchema', run: () => setupKycSchema() },
-        { name: 'ensureEmployeeImportSchema', run: () => ensureEmployeeImportSchema() },
-        { name: 'setupPayrollSchema', run: () => setupPayrollSchema() },
-        { name: 'setupLateFines', run: () => setupLateFines({ schemaOnly }) },
-        { name: 'setupRetailOperations', run: () => setupRetailOperations({ schemaOnly }) },
-        { name: 'setupBreaks', run: () => setupBreaks({ schemaOnly }) },
-        { name: 'setupCustodyAssets', run: () => setupCustodyAssets({ schemaOnly }) },
-        { name: 'setupAdvancedEmployeeFacePayroll', run: () => setupAdvancedEmployeeFacePayroll({ schemaOnly }) },
-        { name: 'setupFormerEmployees', run: () => setupFormerEmployees({ schemaOnly }) },
+        // Shard registry only for MySQL/Postgres multi-tenant setups
+        ...(isSqliteDev ? [] : [{ name: 'shardRegistry', run: () => shardManager.initialize() }]),
+        // setupViews uses MySQL-specific SHOW TABLES - skip for SQLite
+        ...(isSqliteDev ? [] : [{ name: 'setupViews', run: () => setupViews() }]),
+        // setupOrganizationHubs uses MySQL-specific ON DUPLICATE KEY UPDATE - skip for SQLite (seed data already loaded)
+        ...(isSqliteDev ? [] : [{ name: 'setupOrganizationHubs', run: () => setupOrganizationHubs() }]),
+        // MySQL-specific schema setup scripts - skip for SQLite
+        ...(isSqliteDev ? [] : [{ name: 'setupDesignationsSchema', run: () => setupDesignationsSchema() }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupKycSchema', run: () => setupKycSchema() }]),
+        ...(isSqliteDev ? [] : [{ name: 'ensureEmployeeImportSchema', run: () => ensureEmployeeImportSchema() }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupPayrollSchema', run: () => setupPayrollSchema() }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupLateFines', run: () => setupLateFines({ schemaOnly }) }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupRetailOperations', run: () => setupRetailOperations({ schemaOnly }) }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupBreaks', run: () => setupBreaks({ schemaOnly }) }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupCustodyAssets', run: () => setupCustodyAssets({ schemaOnly }) }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupAdvancedEmployeeFacePayroll', run: () => setupAdvancedEmployeeFacePayroll({ schemaOnly }) }]),
+        ...(isSqliteDev ? [] : [{ name: 'setupFormerEmployees', run: () => setupFormerEmployees({ schemaOnly }) }]),
         { name: 'removeHubballiLocation', run: () => removeHubballiLocation() },
-        { name: 'seedDocumentReferenceConfig', run: () => seedDocumentReferenceConfig() },
-        ...(schemaOnly ? [] : [{ name: 'seedDocumentDossierFixtures', run: () => seedDocumentDossierFixtures() }]),
+        ...(isSqliteDev ? [] : [{ name: 'seedDocumentReferenceConfig', run: () => seedDocumentReferenceConfig() }]),
+        ...(isSqliteDev ? [] : (schemaOnly ? [] : [{ name: 'seedDocumentDossierFixtures', run: () => seedDocumentDossierFixtures() }])),
         { name: 'ensureRbacReady', run: () => ensureRbacReady() },
         { name: 'baselineAccounts', run: () => ensureBaselineAccounts() },
         { name: 'locationRegistry', run: () => registerLocationRegistryRefresh() },
-        { name: 'signingKeys', run: () => ensureActiveKey().then((key) => console.log(`🔑 Signing key active: ${key.kid} (${key.algorithm})`)) },
+        // signingKeys uses MySQL-specific syntax and schema - skip for SQLite (dev key seeded)
+        ...(isSqliteDev ? [] : [{ name: 'signingKeys', run: () => ensureActiveKey().then((key) => console.log(`🔑 Signing key active: ${key.kid} (${key.algorithm})`)) }]),
         { name: 'userUploadService', run: () => UserUploadService.syncAllUserFolders() },
       ];
 
@@ -421,8 +430,12 @@ if (!process.env.VERCEL) {
         }
       }, tasks);
       // A registry failure must not start a worker against an unusable control pool.
-      if (!failed.includes('shardRegistry')) {
+      // For SQLite dev, shardRegistry is not in the task list, but we also disable hiring outbox worker for SQLite
+      const shardRegistryFailed = failed.includes('shardRegistry');
+      if (!shardRegistryFailed && !dbIsSqlite) {
         if (process.env.HIRING_OUTBOX_DISABLED !== 'true') startHiringOutboxWorker();
+      } else if (dbIsSqlite) {
+        console.log('[startup] Hiring outbox worker disabled for SQLite development mode.');
       } else {
         console.warn('[startup] Hiring outbox was not started. Check DATABASE_URL_HQ (or DATABASE_URL when HQ is unset).');
       }
