@@ -94,10 +94,21 @@ export default function PayslipsPage() {
   const [employeeSearchInput, setEmployeeSearchInput] = useState<string>('');
   const [isSearchOpen, setIsSearchOpen] = useState<boolean>(false);
 
+  // Month & Year lists
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const nowDate = new Date();
+  const currentMonth = months[nowDate.getMonth()];
+  const currentYear = String(nowDate.getFullYear());
+  const years = [
+    String(nowDate.getFullYear() - 2),
+    String(nowDate.getFullYear() - 1),
+    currentYear,
+    String(nowDate.getFullYear() + 1),
+  ];
+
   // Period Selector
-  const currentYear = new Date().getFullYear();
-  const [selectedMonth, setSelectedMonth] = useState<string>('Aug');
-  const [selectedYear, setSelectedYear] = useState<string>('2026');
+  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
+  const [selectedYear, setSelectedYear] = useState<string>(currentYear);
 
   // HR Editor Form State (Initially null - no payslip loaded before explicit selection & Load)
   const [activePayslip, setActivePayslip] = useState<PayslipData | null>(null);
@@ -121,13 +132,17 @@ export default function PayslipsPage() {
   const [ledgerSlips, setLedgerSlips] = useState<any[]>([]);
   const [loadingLedger, setLoadingLedger] = useState(false);
   const [searchFilter, setSearchFilter] = useState('');
+  const [debouncedSearchFilter, setDebouncedSearchFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
-  const [ledgerMonthFilter, setLedgerMonthFilter] = useState('Aug');
-  const [ledgerYearFilter, setLedgerYearFilter] = useState('2026');
+  const [ledgerMonthFilter, setLedgerMonthFilter] = useState(currentMonth);
+  const [ledgerYearFilter, setLedgerYearFilter] = useState(currentYear);
 
-  // Month list
-  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-  const years = ['2024', '2025', '2026', '2027'];
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchFilter(searchFilter.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchFilter]);
 
   // Fetch Employees for searchable selector
   const fetchEmployees = useCallback(async () => {
@@ -150,7 +165,7 @@ export default function PayslipsPage() {
     try {
       setLoadingLedger(true);
       const params: any = {};
-      if (searchFilter) params.search = searchFilter;
+      if (debouncedSearchFilter) params.search = debouncedSearchFilter;
       if (statusFilter !== 'all') params.status = statusFilter;
       if (ledgerMonthFilter) params.month = ledgerMonthFilter;
       if (ledgerYearFilter) params.year = ledgerYearFilter;
@@ -163,7 +178,7 @@ export default function PayslipsPage() {
     } finally {
       setLoadingLedger(false);
     }
-  }, [isHrOrAdmin, searchFilter, statusFilter, ledgerMonthFilter, ledgerYearFilter]);
+  }, [isHrOrAdmin, debouncedSearchFilter, statusFilter, ledgerMonthFilter, ledgerYearFilter]);
 
   // Load Salary Details for Selected Employee & Period
   const loadSalaryDetails = useCallback(
@@ -208,8 +223,12 @@ export default function PayslipsPage() {
     if (isHrOrAdmin) {
       fetchEmployees();
     }
+  }, [fetchEmployees, isHrOrAdmin, sessionStatus]);
+
+  useEffect(() => {
+    if (sessionStatus === 'loading') return;
     fetchLedger();
-  }, [fetchEmployees, fetchLedger, isHrOrAdmin, sessionStatus]);
+  }, [fetchLedger, sessionStatus]);
 
   // Filtered and deduplicated employees for search combobox
   const filteredEmployees = useMemo(() => {
@@ -408,7 +427,7 @@ export default function PayslipsPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `BSC_Textiles_Payslip_${slip.employeeCode || 'EMP'}_${slip.salaryMonth || 'Aug'}_${slip.salaryYear || 2026}.pdf`;
+      a.download = `BSC_Textiles_Payslip_${slip.employeeCode || 'EMP'}_${slip.salaryMonth || currentMonth}_${slip.salaryYear || currentYear}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -1444,10 +1463,10 @@ export default function PayslipsPage() {
                               <button
                                 onClick={() => {
                                   setSelectedEmployeeId(item.employeeId);
-                                  setSelectedMonth(item.salaryMonth || 'Aug');
-                                  setSelectedYear(String(item.salaryYear || 2026));
+                                  setSelectedMonth(item.salaryMonth || currentMonth);
+                                  setSelectedYear(String(item.salaryYear || currentYear));
                                   setActiveTab('MANAGER');
-                                  loadSalaryDetails(item.employeeId, item.salaryMonth || 'Aug', String(item.salaryYear || 2026));
+                                  loadSalaryDetails(item.employeeId, item.salaryMonth || currentMonth, String(item.salaryYear || currentYear));
                                 }}
                                 className="p-1.5 rounded-lg text-slate-500 hover:text-[#1346a1] hover:bg-[#1346a1]/10 transition-colors"
                                 title="Open in HR Editor"
@@ -1487,7 +1506,7 @@ export default function PayslipsPage() {
                       Payslip Document — {viewingPayslip.fullName || viewingPayslip.employeeName}
                     </h3>
                     <p className="text-[11px] text-slate-500">
-                      Period: {viewingPayslip.salaryMonth || 'Aug'}-{viewingPayslip.salaryYear || 2026}
+                      Period: {viewingPayslip.salaryMonth || currentMonth}-{viewingPayslip.salaryYear || currentYear}
                     </p>
                   </div>
                 </div>
@@ -1504,11 +1523,11 @@ export default function PayslipsPage() {
                 onDownloadPdf={() => handleDownloadPdf(viewingPayslip)}
                 onEdit={() => {
                   setSelectedEmployeeId(viewingPayslip.employeeId || '');
-                  setSelectedMonth(viewingPayslip.salaryMonth || 'Aug');
-                  setSelectedYear(String(viewingPayslip.salaryYear || 2026));
+                  setSelectedMonth(viewingPayslip.salaryMonth || currentMonth);
+                  setSelectedYear(String(viewingPayslip.salaryYear || currentYear));
                   setViewingPayslip(null);
                   setActiveTab('MANAGER');
-                  loadSalaryDetails(viewingPayslip.employeeId || '', viewingPayslip.salaryMonth || 'Aug', String(viewingPayslip.salaryYear || 2026));
+                  loadSalaryDetails(viewingPayslip.employeeId || '', viewingPayslip.salaryMonth || currentMonth, String(viewingPayslip.salaryYear || currentYear));
                 }}
               />
             </div>

@@ -343,9 +343,10 @@ async function buildStore(): Promise<KeyValueStore> {
     const client = new Redis(url, {
       tls: tls || url.startsWith('rediss://') ? {} : undefined,
       lazyConnect: true,
+      connectTimeout: 500,
       enableOfflineQueue: false,
-      maxRetriesPerRequest: 2,
-      retryStrategy: (tries: number) => (tries > 2 ? null : Math.min(tries * 200, 1000)),
+      maxRetriesPerRequest: required ? 2 : 1,
+      retryStrategy: (tries: number) => (required && tries <= 2 ? Math.min(tries * 200, 1000) : null),
     });
     client.on('error', (err: Error) => {
       lastError = err.message;
