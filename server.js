@@ -4,8 +4,8 @@ const path = require('node:path');
 
 // Auto-verify security patches at startup
 try {
-  require(path.join(__dirname, 'scripts', 'patch-express-rate-limit.cjs'));
-  require(path.join(__dirname, 'scripts', 'patch-engine-io.cjs'));
+  require(path.join(__dirname, 'backend', 'scripts', 'patch-express-rate-limit.cjs'));
+  require(path.join(__dirname, 'backend', 'scripts', 'patch-engine-io.cjs'));
 } catch {}
 
 const { isBackendRequest } = require('./server-routing');

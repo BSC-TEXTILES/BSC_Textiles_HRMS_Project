@@ -24,7 +24,7 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Host.UI.RawUI.WindowTitle = "BSC Textiles HRMS"
 
 function Step([int]$n, [string]$text) {

@@ -3,8 +3,8 @@ const { test } = require('node:test');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
-const { isBackendRequest } = require('../server-routing');
-const ROOT = path.join(__dirname, '..');
+const { isBackendRequest } = require('../../server-routing');
+const ROOT = path.join(__dirname, '..', '..');
 
 test('session, device and health requests reach Express; NextAuth and frontend APIs reach Next', () => {
   for (const url of ['/api/session/status', '/api/session/login', '/api/session/consent?x=1', '/api/health', '/iclock/cdata', '/.well-known/jwks.json']) {
@@ -47,7 +47,7 @@ test('unified startup binds before loading frameworks and uses no child process 
       assert.fail('Unexpected dependency: ' + name);
     },
   };
-  vm.runInNewContext(fs.readFileSync(require.resolve('../server'), 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync(require.resolve('../../server'), 'utf8'), context);
   let status;
   requestHandler({ url: '/api/session/status' }, { writeHead(code) { status = code; }, end() {} });
   assert.equal(status, 503);

@@ -16,7 +16,7 @@
     "dev:backend": "npm run dev --workspace=backend",
     "dev:frontend": "npm run dev --workspace=frontend",
     "build": "node backend/scripts/build.cjs && npm run build --workspace=frontend",
-    "postinstall": "node scripts/patch-express-rate-limit.cjs && node scripts/patch-engine-io.cjs",
+    "postinstall": "node backend/scripts/patch-express-rate-limit.cjs && node backend/scripts/patch-engine-io.cjs",
     "build:hostinger": "npm run db:schema && npm run db:migrate && npm run build",
     "start": "node server.js",
     "build:backend": "node backend/scripts/build.cjs",

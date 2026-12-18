@@ -12,7 +12,7 @@ Write-Host "============================================================" -Foreg
 Write-Host ""
 
 # Scripts live in scripts/; the project root is one level up.
-$RepoRoot = Split-Path -Parent $PSScriptRoot
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 # Check .env
 $envPath = Join-Path $RepoRoot ".env"

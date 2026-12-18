@@ -7,8 +7,8 @@ const backendDir = path.resolve(__dirname, '..');
 
 // Ensure express-rate-limit and engine.io security patches are applied
 try {
-  require(path.join(rootDir, 'scripts', 'patch-express-rate-limit.cjs'));
-  require(path.join(rootDir, 'scripts', 'patch-engine-io.cjs'));
+  require(path.join(__dirname, 'patch-express-rate-limit.cjs'));
+  require(path.join(__dirname, 'patch-engine-io.cjs'));
 } catch (e) {
   console.warn('[build] Note: security patches skipped:', e.message);
 }
