@@ -209,11 +209,34 @@ export async function ensureEsslSqlSchema(): Promise<void> {
   }
 }
 
+export function parseSqlServerTarget(
+  rawHost: string,
+  rawPort?: number | null
+): { server: string; instanceName?: string; port?: number } {
+  const trimmed = String(rawHost || '').trim();
+  const slashIdx = trimmed.indexOf('\\');
+  if (slashIdx !== -1) {
+    const server = trimmed.slice(0, slashIdx).trim();
+    const instanceName = trimmed.slice(slashIdx + 1).trim();
+    return {
+      server,
+      instanceName: instanceName || undefined,
+      // Omit port when using a named instance so tedious resolves the dynamic port via SQL Browser
+      port: instanceName ? undefined : Number(rawPort || 1433),
+    };
+  }
+  return {
+    server: trimmed,
+    port: Number(rawPort || 1433),
+  };
+}
+
 async function openMssqlPool(connRow: any): Promise<sql.ConnectionPool> {
   const password = decryptSqlPassword(connRow.encryptedPassword);
+  const target = parseSqlServerTarget(connRow.host, connRow.port);
   const config: sql.config = {
-    server: String(connRow.host).trim(),
-    port: Number(connRow.port || 1433),
+    server: target.server,
+    ...(target.port ? { port: target.port } : {}),
     database: String(connRow.databaseName).trim(),
     user: String(connRow.username).trim(),
     password,
@@ -222,6 +245,7 @@ async function openMssqlPool(connRow: any): Promise<sql.ConnectionPool> {
     options: {
       encrypt: Boolean(connRow.encryptConnection),
       trustServerCertificate: Boolean(connRow.trustServerCertificate),
+      ...(target.instanceName ? { instanceName: target.instanceName } : {}),
       enableArithAbort: true,
     },
     pool: {

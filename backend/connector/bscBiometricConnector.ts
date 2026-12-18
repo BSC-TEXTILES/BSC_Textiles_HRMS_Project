@@ -19,8 +19,14 @@
 import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { ZkProtocolClient } from '../backend/src/services/zkProtocolAdapter.js';
-import { wallTimeToInstant, formatWallString } from '../backend/src/services/biometric/timeCodec.js';
+import dotenv from 'dotenv';
+import sql from 'mssql';
+import { ZkProtocolClient } from '../src/services/zkProtocolAdapter.js';
+import { wallTimeToInstant, formatWallString } from '../src/services/biometric/timeCodec.js';
+import { parseSqlServerTarget, sanitizeSqlIdentifier } from '../src/services/esslSqlServerService.js';
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+dotenv.config({ path: path.resolve(process.cwd(), '..', '.env') });
 
 const CLOUD_API_URL = (process.env.CLOUD_API_URL || 'http://localhost:4000/api').replace(/\/$/, '');
 const CONNECTOR_KEY = process.env.BIOMETRIC_CONNECTOR_KEY || '';
@@ -180,6 +186,12 @@ async function pollDevice(device: RemoteDevice): Promise<void> {
       return;
     }
 
+    // Report live terminal heartbeat to cloud HRMS so device status pill shows LIVE
+    apiFetch('/devices/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({ serialNumber: device.serialNumber }),
+    }).catch(() => {});
+
     const records = await client.getAttendanceRecords();
     await client.disconnect();
 
@@ -252,6 +264,92 @@ function startHealthServer(): http.Server {
   return server;
 }
 
+let lastSqlPollAt = 0;
+let sqlWatermark: Date = new Date(Date.now() - 24 * 60 * 60 * 1000);
+
+async function pollLocalSqlServer(): Promise<void> {
+  const host = (process.env.ESSL_SQL_HOST || '').trim();
+  const database = (process.env.ESSL_SQL_DATABASE || process.env.ESSL_SQL_DB || '').trim();
+  const user = (process.env.ESSL_SQL_USER || '').trim();
+  const password = (process.env.ESSL_SQL_PASSWORD || '').trim();
+  if (!host || !database || !user || !password) return;
+
+  const intervalMs = Math.max(15, Number(process.env.ESSL_SQL_POLL_INTERVAL_SECONDS || 60)) * 1000;
+  if (Date.now() - lastSqlPollAt < intervalMs) return;
+  lastSqlPollAt = Date.now();
+
+  let mssqlPool: sql.ConnectionPool | null = null;
+  try {
+    const target = parseSqlServerTarget(host, Number(process.env.ESSL_SQL_PORT || 1433));
+    mssqlPool = new sql.ConnectionPool({
+      server: target.server,
+      ...(target.port ? { port: target.port } : {}),
+      database,
+      user,
+      password,
+      connectionTimeout: 8000,
+      requestTimeout: 15000,
+      options: {
+        encrypt: process.env.ESSL_SQL_ENCRYPT === 'true',
+        trustServerCertificate: process.env.ESSL_SQL_TRUST_CERT !== 'false',
+        ...(target.instanceName ? { instanceName: target.instanceName } : {}),
+        enableArithAbort: true,
+      },
+    });
+    await mssqlPool.connect();
+
+    const staticTable = (process.env.ESSL_SQL_ATTENDANCE_TABLE || '').trim();
+    const pattern = (process.env.ESSL_SQL_MONTHLY_TABLE_PATTERN || 'DeviceLogs_{M}_{YYYY}').trim();
+    const ist = new Date(Date.now() + 330 * 60 * 1000);
+    const m = ist.getUTCMonth() + 1;
+    const tableName = staticTable || pattern
+      .replace(/\{MM\}/g, String(m).padStart(2, '0'))
+      .replace(/\{M\}/g, String(m))
+      .replace(/\{YYYY\}/g, String(ist.getUTCFullYear()));
+
+    const safeTable = sanitizeSqlIdentifier(tableName, 'tableName');
+    const safeEmpCol = sanitizeSqlIdentifier(process.env.ESSL_SQL_EMP_COL || 'UserId', 'empCol');
+    const safeTimeCol = sanitizeSqlIdentifier(process.env.ESSL_SQL_TIME_COL || 'LogDate', 'timeCol');
+    const safeDevCol = sanitizeSqlIdentifier(process.env.ESSL_SQL_DEVICE_COL || 'DeviceId', 'devCol');
+
+    const req = mssqlPool.request();
+    req.input('since', sql.DateTime, new Date(sqlWatermark.getTime() - 5000));
+    const res = await req.query(
+      `SELECT TOP (1000) ${safeEmpCol} AS enrollmentNumber, ${safeTimeCol} AS punchTime, ${safeDevCol} AS deviceSerial
+       FROM ${safeTable} WHERE ${safeTimeCol} >= @since ORDER BY ${safeTimeCol} ASC`
+    );
+
+    const rows = res.recordset || [];
+    if (rows.length > 0) {
+      const queue = loadQueue();
+      const defaultSn = devices[0]?.serialNumber || process.env.BIOMETRIC_DEV1_SERIAL || 'ESSL-SQL-01';
+      for (const r of rows) {
+        const pt = r.punchTime instanceof Date ? r.punchTime : new Date(r.punchTime);
+        if (!Number.isNaN(pt.getTime()) && pt > sqlWatermark) sqlWatermark = pt;
+        queue.push({
+          serialNumber: String(r.deviceSerial || defaultSn).trim(),
+          enrollmentNumber: String(r.enrollmentNumber || '').trim(),
+          punchTime: formatWallString(pt, 'Asia/Kolkata', false),
+          punchState: null,
+          verifyMode: 1,
+          workCode: null,
+          matchValue: null,
+          queuedAt: new Date().toISOString(),
+        });
+      }
+      saveQueue(queue);
+      totalPulled += rows.length;
+      log('pulled from local SQL Server', { table: tableName, records: rows.length });
+    }
+  } catch (err: any) {
+    log('local SQL Server poll failed', { error: err?.message || String(err) });
+  } finally {
+    if (mssqlPool) {
+      try { await mssqlPool.close(); } catch {}
+    }
+  }
+}
+
 async function main(): Promise<void> {
   log('starting', { api: CLOUD_API_URL, scope: LOCATION_CODE || 'ALL', defaultPollMs: DEFAULT_POLL_MS, queueFile: QUEUE_FILE });
   if (!CONNECTOR_KEY) log('BIOMETRIC_CONNECTOR_KEY is not set — the API will reject ingest');
@@ -265,6 +363,7 @@ async function main(): Promise<void> {
     for (const device of devices) {
       await pollDevice(device);
     }
+    await pollLocalSqlServer();
     await uploadQueue();
     await new Promise((resolve) => setTimeout(resolve, 500));
   }

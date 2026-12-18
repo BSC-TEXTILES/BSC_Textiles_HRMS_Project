@@ -6,9 +6,9 @@
 #>
 
 param(
-    [ValidateSet("BEL", "DAV", "SHI")]
-    [string]$Showroom = "BEL",
-    [string]$CloudApiUrl = "http://localhost:4000/api"
+    [ValidateSet("ALL", "BEL", "DAV", "SHI")]
+    [string]$Showroom = "DAV",
+    [string]$CloudApiUrl = "https://hrms.bsctextiles.in/api"
 )
 
 $ErrorActionPreference = "Stop"

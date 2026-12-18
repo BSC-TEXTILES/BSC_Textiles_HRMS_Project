@@ -8,6 +8,7 @@ import {
   encryptSqlPassword,
   decryptSqlPassword,
   sanitizeSqlIdentifier,
+  parseSqlServerTarget,
   EsslSqlServerService,
 } from '../services/esslSqlServerService.js';
 
@@ -77,6 +78,18 @@ test('detectEsslMapping auto-detects eTimeTrackLite monthly tables, Employees, a
   assert.equal(mapping!.deviceSerialColumn, 'DeviceId');
   assert.equal(mapping!.employeesTable, 'dbo.Employees');
   assert.equal(mapping!.devicesTable, 'dbo.Devices');
+});
+
+test('parseSqlServerTarget splits HOST\\INSTANCE and omits fixed port for named instances', () => {
+  const named = parseSqlServerTarget('DESKTOP-12VHNSQL\\SQLEXPRESS', 1433);
+  assert.equal(named.server, 'DESKTOP-12VHNSQL');
+  assert.equal(named.instanceName, 'SQLEXPRESS');
+  assert.equal(named.port, undefined);
+
+  const ip = parseSqlServerTarget('192.168.100.50', 1433);
+  assert.equal(ip.server, '192.168.100.50');
+  assert.equal(ip.instanceName, undefined);
+  assert.equal(ip.port, 1433);
 });
 
 console.log(`🎉 All ${passed} ESSL SQL Server integration tests passed.`);
