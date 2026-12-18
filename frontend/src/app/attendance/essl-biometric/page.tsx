@@ -276,8 +276,22 @@ export default function EsslBiometricManagementPage() {
         const res = await api.get('/shifts');
         setShifts(res.data?.shifts || res.data || []);
       } else if (activeTab === 'devices') {
-        const res = await api.get('/devices');
-        setDevices(res.data?.devices || res.data || []);
+        const [devRes, statusRes] = await Promise.all([
+          api.get('/devices'),
+          api.get('/devices/status').catch(() => ({ data: { devices: [] } })),
+        ]);
+        const statusMap = new Map<string, any>(
+          (statusRes.data?.devices || []).map((s: any) => [s.deviceId || s.serialNumber, s])
+        );
+        const list = (devRes.data?.devices || devRes.data || []).map((d: any) => {
+          const snap = statusMap.get(d.id) || statusMap.get(d.serialNumber);
+          return {
+            ...d,
+            isLive: snap ? Boolean(snap.connected) : d.status === 'CONNECTED',
+            lastHeartbeatAt: snap?.lastHeartbeatAt || d.lastHeartbeatAt || d.lastConnectionAt,
+          };
+        });
+        setDevices(list);
       } else if (activeTab === 'sql') {
         const res = await api.get('/essl-biometric/sql-connections');
         setSqlConnections(res.data?.connections || []);
@@ -948,22 +962,71 @@ export default function EsslBiometricManagementPage() {
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {devices.map((d: any) => (
-                <div key={d.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-sm">{d.name}</span>
+                <div key={d.id} className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sm truncate">{d.name}</span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                        d.status === 'CONNECTED' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600'
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        d.isLive ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
                       }`}
                     >
-                      {d.status}
+                      <span className={`w-1.5 h-1.5 rounded-full ${d.isLive ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'}`} />
+                      {d.isLive ? 'LIVE' : 'OFFLINE'}
                     </span>
                   </div>
-                  <div className="text-xs text-slate-500">Serial: {d.serialNumber}</div>
+                  <div className="text-xs text-slate-500">Serial: {d.serialNumber} • Protocol: {d.protocol || 'ADMS_PUSH'}</div>
                   <div className="text-xs text-slate-500">
-                    IP: {d.ipAddress}:{d.port} • Store: {d.locationCode}
+                    IP: {d.ipAddress}:{d.port} • Store: <span className="font-semibold">{d.locationCode}</span>
                   </div>
-                  <div className="text-[11px] text-slate-400">Last Sync: {formatIstDateTime(d.lastSyncAt)}</div>
+                  <div className="text-[11px] text-slate-400">
+                    Heartbeat: {formatIstDateTime(d.lastHeartbeatAt)} • Sync: {formatIstDateTime(d.lastSyncAt)}
+                  </div>
+                  {isHrOrAdmin && (
+                    <div className="flex items-center gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={async () => {
+                          try {
+                            setBusyAction(`dev-test-${d.id}`);
+                            const r = await api.post(`/devices/${d.id}/test-connection`);
+                            if (r.data?.connected || r.data?.ok) {
+                              toast.success(`${d.name} is reachable`);
+                            } else {
+                              toast.error(r.data?.message || `${d.name} is offline`);
+                            }
+                            loadTabData();
+                          } catch (err: any) {
+                            toast.error(err?.response?.data?.message || 'Device connection test failed');
+                          } finally {
+                            setBusyAction(null);
+                          }
+                        }}
+                        className="flex-1 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        Test Device
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busyAction !== null}
+                        onClick={async () => {
+                          try {
+                            setBusyAction(`dev-sync-${d.id}`);
+                            await api.post(`/devices/${d.id}/sync`);
+                            toast.success(`Triggered sync for ${d.name}`);
+                            loadTabData();
+                          } catch (err: any) {
+                            toast.error(err?.response?.data?.error || 'Device sync failed');
+                          } finally {
+                            setBusyAction(null);
+                          }
+                        }}
+                        className="flex-1 py-1.5 rounded-lg bg-[#092b69] text-white text-[11px] font-semibold cursor-pointer"
+                      >
+                        Sync Now
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

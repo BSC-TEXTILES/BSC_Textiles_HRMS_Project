@@ -11,6 +11,7 @@ import { useNotifications } from '@/context/NotificationContext';
 import { GlobalHeaderSearch } from '@/components/layout/GlobalHeaderSearch';
 import { SiteFooter } from '@/components/layout/SiteFooter';
 import { QuickJump, QuickJumpButton } from '@/components/layout/QuickJump';
+import { EsslDeviceStatusPill } from '@/components/biometric/EsslDeviceStatusPill';
 import { useDashboardShellContext } from '@/context/DashboardShellContext';
 import {
   Bell,
@@ -626,6 +627,9 @@ export function DashboardLayoutFullShell({
 
         {/* Right Header Cluster */}
         <div className="flex items-center gap-2.5 sm:gap-3.5">
+          {/* Live ESSL Device Status */}
+          <EsslDeviceStatusPill />
+
           {/* Quick Jump (Ctrl+K) */}
           <QuickJumpButton />
 
