@@ -50,6 +50,7 @@ import securityAdminRouter from '../../routes/securityAdmin.js';
 import liveActivitiesRouter from '../../routes/liveActivities.js';
 import hiringRoutes from '../../routes/hiring.js';
 import hiringPublicRoutes from '../../routes/hiringPublic.js';
+import esslBiometricRoutes from '../../routes/esslBiometric.js';
 
 export const apiV1Router = Router();
 
@@ -98,6 +99,7 @@ apiV1Router.use('/notifications', notificationRoutes);
 apiV1Router.use('/roles', roleRoutes);
 apiV1Router.use('/settings', settingRoutes);
 apiV1Router.use('/devices', deviceRoutes);
+apiV1Router.use('/essl-biometric', esslBiometricRoutes);
 apiV1Router.use('/kyc', kycRoutes);
 apiV1Router.use('/exits', exitRoutes);
 apiV1Router.use('/leaves', leaveRoutes);

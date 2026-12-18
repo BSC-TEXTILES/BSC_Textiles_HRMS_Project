@@ -30,6 +30,7 @@ const SYNONYMS: Record<string, string> = {
   '/attendance/corrections': 'fix edit change punch',
   '/attendance/kiosk': 'face attendance tablet kiosk',
   '/attendance/devices': 'machine essl zkteco device biometric sync',
+  '/attendance/essl-biometric': 'essl sql server biometric live attendance sync unmatched',
   '/attendance/late-fines': 'late penalty fine deduction',
   '/attendance/breaks': 'lunch tea break',
   '/attendance/shifts': 'roster timing schedule',

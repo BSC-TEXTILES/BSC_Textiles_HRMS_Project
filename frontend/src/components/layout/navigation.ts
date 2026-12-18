@@ -216,6 +216,13 @@ export const enterpriseNavigation: NavSectionConfig[] = [
         badge: 'Kiosk Mode',
         roles: WORKFORCE,
       },
+      {
+        title: 'ESSL Biometric & SQL Hub',
+        href: '/attendance/essl-biometric',
+        icon: Database,
+        badge: 'SQL Sync',
+        moduleKey: 'ATTENDANCE',
+      },
     ],
   },
   {

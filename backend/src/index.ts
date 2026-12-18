@@ -1,7 +1,7 @@
 import dns from 'node:dns';
 try {
   dns.setDefaultResultOrder('ipv4first');
-} catch {}
+} catch { }
 
 
 import dotenv from 'dotenv';
@@ -62,7 +62,7 @@ const httpServer: HttpServer = (globalThis as any).__HRMS_HTTP_SERVER || createS
 
 // Defense against GHSA-v775-f652-7rv6: catch unhandled upgrade socket errors like ECONNRESET
 httpServer.on('upgrade', (_req, socket) => {
-  socket.on('error', () => {});
+  socket.on('error', () => { });
 });
 
 // 0. Strict CORS: an explicit allowlist, credentials only for listed origins.
@@ -336,11 +336,12 @@ io.on('connection', (socket) => {
     socket.join(`stream:${streamId}`);
   });
 
-  socket.on('disconnect', () => {});
+  socket.on('disconnect', () => { });
 });
 
 import { shardManager } from './core/sharding/index.js';
 import { startHiringOutboxWorker, stopHiringOutboxWorker } from './services/hiring/hiringOutbox.js';
+import { EsslSqlServerService } from './services/esslSqlServerService.js';
 
 const PORT = Number(process.env.BACKEND_PORT) || (process.env.PORT && process.env.PORT !== '3000' ? Number(process.env.PORT) : 4000);
 
@@ -434,6 +435,7 @@ if (!process.env.VERCEL) {
       const shardRegistryFailed = failed.includes('shardRegistry');
       if (!shardRegistryFailed && !dbIsSqlite) {
         if (process.env.HIRING_OUTBOX_DISABLED !== 'true') startHiringOutboxWorker();
+        EsslSqlServerService.startAutoSyncWorker();
       } else if (dbIsSqlite) {
         console.log('[startup] Hiring outbox worker disabled for SQLite development mode.');
       } else {
@@ -489,7 +491,8 @@ if (!process.env.VERCEL) {
     // 2. Shut down background workers & shard manager
     try {
       stopHiringOutboxWorker();
-    } catch {}
+      EsslSqlServerService.stopAutoSyncWorker();
+    } catch { }
     try {
       await shardManager.shutdown();
     } catch (err: any) {
@@ -521,4 +524,4 @@ if (typeof module !== 'undefined' && module.exports) {
     prisma,
     socketIO,
   });
-}
+}
