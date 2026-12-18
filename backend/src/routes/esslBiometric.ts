@@ -274,8 +274,58 @@ router.get('/live-attendance', async (req: AuthRequest, res: Response) => {
       `SELECT COUNT(DISTINCT enrollmentNumber) AS cnt FROM biometric_raw_punches WHERE syncStatus = 'UNMAPPED'`
     ).catch(() => [[]]);
 
+    const today = istTodayYmd();
+    const scope = applyScope(req, req.query.locationCode ? String(req.query.locationCode) : undefined);
+    const empConds = ["e.status = 'ACTIVE'"];
+    const empParams: any[] = [];
+    if (scope.selfEmployeeId) {
+      empConds.push('e.id = ?');
+      empParams.push(scope.selfEmployeeId);
+    } else if (scope.locationId) {
+      empConds.push('e.locationId = ?');
+      empParams.push(scope.locationId);
+    } else if (scope.locationCode) {
+      empConds.push('l.code = ?');
+      empParams.push(scope.locationCode);
+    }
+
+    const [empCountRows]: any = await pool.query(
+      `SELECT COUNT(*) AS cnt FROM employee e LEFT JOIN location l ON e.locationId = l.id WHERE ${empConds.join(' AND ')}`,
+      empParams
+    ).catch(() => [[]]);
+    const totalEmployees = Number(empCountRows?.[0]?.cnt || 0);
+
+    const [leaveRows]: any = await pool.query(
+      `SELECT COUNT(DISTINCT lr.employeeId) AS cnt
+       FROM leaverequest lr
+       JOIN employee e ON lr.employeeId = e.id
+       LEFT JOIN location l ON e.locationId = l.id
+       WHERE lr.status = 'APPROVED' AND ? BETWEEN DATE(lr.startDate) AND DATE(lr.endDate)
+       AND ${empConds.join(' AND ')}`,
+      [today, ...empParams]
+    ).catch(() => [[]]);
+
+    const [devRows]: any = await pool.query(
+      `SELECT COUNT(*) AS totalDevices,
+              SUM(CASE WHEN status = 'CONNECTED' THEN 1 ELSE 0 END) AS connectedDevices
+       FROM biometric_devices WHERE isActive = 1`
+    ).catch(() => [[]]);
+
+    const present = dataset.summary.present || 0;
+    const onLeave = Number(leaveRows?.[0]?.cnt || 0);
+    const absent = Math.max(0, totalEmployees - present - onLeave);
+
     res.json({
       ...dataset,
+      summary: {
+        ...dataset.summary,
+        totalEmployees,
+        absent,
+        insideNow: dataset.summary.missing,
+        onLeave,
+        devicesConnected: Number(devRows?.[0]?.connectedDevices || 0),
+        devicesTotal: Number(devRows?.[0]?.totalDevices || 0),
+      },
       lastSyncAt: syncMeta?.[0]?.lastSyncAt || null,
       unmatchedCount: Number(unmatchedRows?.[0]?.cnt || 0),
     });
@@ -720,6 +770,94 @@ router.get('/reports/export', async (req: AuthRequest, res: Response) => {
   } catch (err: any) {
     console.error('[essl-biometric] export error:', err);
     res.status(500).json({ error: 'Failed to generate attendance export' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 7. Employee Biometric Profile & Punch History
+// ---------------------------------------------------------------------------
+router.get('/employee-profile/:employeeId', async (req: AuthRequest, res: Response) => {
+  try {
+    const targetId = req.params.employeeId;
+    const role = req.user!.role;
+    const isStaffOnly = !HR_ADMIN_ROLES.has(role) && !MANAGER_ROLES.has(role);
+    if (isStaffOnly && req.user!.employeeId !== targetId) {
+      return res.status(403).json({ error: 'You may only view your own biometric attendance profile' });
+    }
+
+    const [empRows]: any = await pool.query(
+      `SELECT e.id, e.employeeCode, e.fullName, e.designation, e.phone, e.joiningDate,
+              e.status AS employmentStatus, e.photoUrl, e.reportingManager, e.locationId,
+              l.code AS locationCode, l.name AS locationName,
+              d.name AS departmentName, sec.name AS sectionName,
+              sh.name AS shiftName, sh.startTime AS shiftStart, sh.endTime AS shiftEnd,
+              bem.enrollmentNumber AS biometricNumber
+       FROM employee e
+       LEFT JOIN location l ON e.locationId = l.id
+       LEFT JOIN department d ON e.departmentId = d.id
+       LEFT JOIN section sec ON e.sectionId = sec.id
+       LEFT JOIN shift sh ON e.shiftId = sh.id
+       LEFT JOIN biometric_employee_mappings bem ON bem.employeeId = e.id AND bem.status = 'ACTIVE'
+       WHERE e.id = ? LIMIT 1`,
+      [targetId]
+    );
+    const emp = empRows?.[0];
+    if (!emp) return res.status(404).json({ error: 'Employee not found' });
+
+    if (!ALL_LOCATION_ROLES.has(role) && !isStaffOnly && req.user!.locationId && emp.locationId !== req.user!.locationId) {
+      return res.status(403).json({ error: 'Access denied for this showroom location' });
+    }
+
+    const [punches]: any = await pool.query(
+      `SELECT brp.id, brp.serialNumber, brp.enrollmentNumber, brp.punchTime, brp.punchType, brp.syncStatus,
+              bd.name AS deviceName
+       FROM biometric_raw_punches brp
+       LEFT JOIN biometric_devices bd ON brp.deviceId = bd.id OR brp.serialNumber = bd.serialNumber
+       LEFT JOIN attendance att ON brp.attendanceId = att.id
+       WHERE att.employeeId = ? OR (? IS NOT NULL AND brp.enrollmentNumber = ?)
+       ORDER BY brp.punchTime DESC LIMIT 30`,
+      [targetId, emp.biometricNumber || null, emp.biometricNumber || '']
+    ).catch(() => [[]]);
+
+    const [attendanceHistory]: any = await pool.query(
+      `SELECT attendanceDate, actualLogin, actualLogout, totalWorkingSeconds,
+              lateLoginSeconds, earlyLogoutSeconds, overtimeSeconds, status
+       FROM attendance
+       WHERE employeeId = ?
+       ORDER BY attendanceDate DESC LIMIT 15`,
+      [targetId]
+    ).catch(() => [[]]);
+
+    res.json({
+      employee: emp,
+      punches: punches || [],
+      attendanceHistory: attendanceHistory || [],
+    });
+  } catch (err: any) {
+    console.error('[essl-biometric] employee-profile error:', err);
+    res.status(500).json({ error: 'Failed to load employee biometric profile' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 8. ESSL Biometric & SQL Sync Audit Trail
+// ---------------------------------------------------------------------------
+router.get('/audit-logs', async (req: AuthRequest, res: Response) => {
+  try {
+    if (!HR_ADMIN_ROLES.has(req.user!.role)) {
+      return res.status(403).json({ error: 'Forbidden' });
+    }
+    const [rows]: any = await pool.query(
+      `SELECT a.id, a.userId, a.action, a.entityType, a.entityId, a.ipAddress, a.createdAt,
+              u.fullName AS actorName, u.email AS actorEmail
+       FROM auditlog a
+       LEFT JOIN \`user\` u ON a.userId = u.id
+       WHERE a.entityType IN ('essl_sql_connections', 'biometric_employee_mappings', 'biometric_devices', 'attendance_corrections', 'attendance')
+       ORDER BY a.createdAt DESC LIMIT 100`
+    ).catch(() => [[]]);
+    res.json({ logs: rows || [] });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to load biometric audit trail' });
   }
 });
 

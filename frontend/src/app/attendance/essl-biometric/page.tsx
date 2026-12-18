@@ -52,6 +52,7 @@ type TabKey =
   | 'sql'
   | 'sync-logs'
   | 'unmatched'
+  | 'audit'
   | 'reports';
 
 const TABS: Array<{ key: TabKey; label: string; icon: any; adminOnly?: boolean }> = [
@@ -68,6 +69,7 @@ const TABS: Array<{ key: TabKey; label: string; icon: any; adminOnly?: boolean }
   { key: 'sql', label: 'SQL Server Connection', icon: Database, adminOnly: true },
   { key: 'sync-logs', label: 'Sync History', icon: History, adminOnly: true },
   { key: 'unmatched', label: 'Unmatched Employees', icon: Link2, adminOnly: true },
+  { key: 'audit', label: 'Audit Trail', icon: ShieldCheck, adminOnly: true },
   { key: 'reports', label: 'Attendance Reports', icon: Download },
 ];
 
@@ -149,7 +151,21 @@ export default function EsslBiometricManagementPage() {
   // Datasets
   const [loading, setLoading] = useState(false);
   const [attendanceRows, setAttendanceRows] = useState<any[]>([]);
-  const [summary, setSummary] = useState({ present: 0, late: 0, early: 0, missing: 0, overtime: 0 });
+  const [summary, setSummary] = useState({
+    totalEmployees: 0,
+    present: 0,
+    absent: 0,
+    insideNow: 0,
+    onLeave: 0,
+    late: 0,
+    early: 0,
+    missing: 0,
+    overtime: 0,
+    devicesConnected: 0,
+    devicesTotal: 0,
+  });
+  const [auditLogs, setAuditLogs] = useState<any[]>([]);
+  const [empProfilePunches, setEmpProfilePunches] = useState<any[]>([]);
   const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
   const [unmatchedCount, setUnmatchedCount] = useState(0);
   const [departments, setDepartments] = useState<any[]>([]);
@@ -275,6 +291,9 @@ export default function EsslBiometricManagementPage() {
         ]);
         setUnmatchedList(uRes.data?.unmatched || []);
         setHrmsEmployees(eRes.data?.employees || eRes.data || []);
+      } else if (activeTab === 'audit') {
+        const res = await api.get('/essl-biometric/audit-logs');
+        setAuditLogs(res.data?.logs || []);
       }
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Failed to load ESSL biometric data');
@@ -503,26 +522,40 @@ export default function EsslBiometricManagementPage() {
           </div>
 
           {/* KPI Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-5">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 mt-5">
             <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-              <div className="text-[11px] text-sky-200">Present</div>
-              <div className="text-xl font-bold mt-0.5">{summary.present}</div>
+              <div className="text-[11px] text-sky-200">Total Staff</div>
+              <div className="text-lg font-bold mt-0.5">{summary.totalEmployees || 0}</div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-              <div className="text-[11px] text-amber-200">Late Arrivals</div>
-              <div className="text-xl font-bold mt-0.5">{summary.late}</div>
+              <div className="text-[11px] text-emerald-200">Present</div>
+              <div className="text-lg font-bold mt-0.5">{summary.present || 0}</div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-              <div className="text-[11px] text-orange-200">Early Departures</div>
-              <div className="text-xl font-bold mt-0.5">{summary.early}</div>
+              <div className="text-[11px] text-rose-200">Absent</div>
+              <div className="text-lg font-bold mt-0.5">{summary.absent || 0}</div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-              <div className="text-[11px] text-rose-200">Missing Punches</div>
-              <div className="text-xl font-bold mt-0.5">{summary.missing}</div>
+              <div className="text-[11px] text-cyan-200">Inside Now</div>
+              <div className="text-lg font-bold mt-0.5">{summary.insideNow || 0}</div>
             </div>
             <div className="bg-white/10 rounded-xl p-3 border border-white/10">
-              <div className="text-[11px] text-emerald-200">Unmatched IDs</div>
-              <div className="text-xl font-bold mt-0.5">{unmatchedCount}</div>
+              <div className="text-[11px] text-amber-200">Late</div>
+              <div className="text-lg font-bold mt-0.5">{summary.late || 0}</div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 border border-white/10">
+              <div className="text-[11px] text-orange-200">On Leave</div>
+              <div className="text-lg font-bold mt-0.5">{summary.onLeave || 0}</div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 border border-white/10">
+              <div className="text-[11px] text-sky-200">Devices Online</div>
+              <div className="text-lg font-bold mt-0.5">
+                {summary.devicesConnected || 0}/{summary.devicesTotal || 0}
+              </div>
+            </div>
+            <div className="bg-white/10 rounded-xl p-3 border border-white/10">
+              <div className="text-[11px] text-yellow-200">Unmatched IDs</div>
+              <div className="text-lg font-bold mt-0.5">{unmatchedCount}</div>
             </div>
           </div>
         </div>
@@ -685,7 +718,14 @@ export default function EsslBiometricManagementPage() {
                     attendanceRows.map((row) => (
                       <tr
                         key={row.id}
-                        onClick={() => setSelectedEmpRow(row)}
+                        onClick={() => {
+                          setSelectedEmpRow(row);
+                          setEmpProfilePunches([]);
+                          api
+                            .get(`/essl-biometric/employee-profile/${row.employeeId}`)
+                            .then((r) => setEmpProfilePunches(r.data?.punches || []))
+                            .catch(() => {});
+                        }}
                         className="hover:bg-sky-50/50 dark:hover:bg-slate-800/50 cursor-pointer transition"
                       >
                         <td className="py-3 px-4">
@@ -1257,6 +1297,46 @@ export default function EsslBiometricManagementPage() {
             )}
           </div>
         )}
+
+        {/* TAB 15: Audit Trail */}
+        {activeTab === 'audit' && isHrOrAdmin && (
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-800/60 border-b text-[11px] text-slate-500 uppercase">
+                    <th className="py-3 px-4">Timestamp</th>
+                    <th className="py-3 px-3">Actor</th>
+                    <th className="py-3 px-3">Action</th>
+                    <th className="py-3 px-3">Module / Entity</th>
+                    <th className="py-3 px-3">Target ID</th>
+                    <th className="py-3 px-3">IP Address</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {auditLogs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 text-center text-slate-400">
+                        No biometric audit trail entries recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    auditLogs.map((a) => (
+                      <tr key={a.id}>
+                        <td className="py-2.5 px-4">{formatIstDateTime(a.createdAt)}</td>
+                        <td className="py-2.5 px-3 font-semibold">{a.actorName || a.actorEmail || 'System'}</td>
+                        <td className="py-2.5 px-3">{a.action}</td>
+                        <td className="py-2.5 px-3 font-mono text-[11px]">{a.entityType}</td>
+                        <td className="py-2.5 px-3 font-mono text-[11px]">{a.entityId}</td>
+                        <td className="py-2.5 px-3 text-slate-500">{a.ipAddress || '--'}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Employee Full Profile Drawer */}
@@ -1315,6 +1395,26 @@ export default function EsslBiometricManagementPage() {
               <div>
                 <div className="text-slate-400">Employment Status</div>
                 <div className="font-semibold">{selectedEmpRow.employmentStatus || 'ACTIVE'}</div>
+              </div>
+            </div>
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                Recent Biometric Punches ({empProfilePunches.length})
+              </div>
+              <div className="max-h-48 overflow-y-auto space-y-1.5">
+                {empProfilePunches.length === 0 ? (
+                  <div className="text-[11px] text-slate-400 py-2">No recent raw punches found.</div>
+                ) : (
+                  empProfilePunches.map((p: any) => (
+                    <div
+                      key={p.id}
+                      className="flex items-center justify-between text-[11px] px-3 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800"
+                    >
+                      <span className="font-medium">{formatIstDateTime(p.punchTime)}</span>
+                      <span className="text-slate-500">{p.deviceName || p.serialNumber}</span>
+                    </div>
+                  ))
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2 pt-2">

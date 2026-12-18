@@ -62,7 +62,7 @@ export interface EsslSqlConnectionRecord {
 
 const SAFE_IDENT_RE = /^[a-zA-Z0-9_.\[\]]+$/;
 
-function sanitizeSqlIdentifier(name: string, label: string): string {
+export function sanitizeSqlIdentifier(name: string, label: string): string {
   const trimmed = String(name || '').trim();
   if (!trimmed || !SAFE_IDENT_RE.test(trimmed)) {
     throw new Error(`Invalid SQL identifier for ${label}: "${trimmed}"`);
@@ -456,7 +456,7 @@ export class EsslSqlServerService {
     }
   }
 
-  private static detectEsslMapping(
+  public static detectEsslMapping(
     tables: Array<{ schema: string; name: string; columns: Array<{ name: string; dataType: string }> }>
   ): EsslTableMapping | null {
     const monthlyLogs = tables.filter((t) => /^DeviceLogs_\d{1,2}_\d{4}$/i.test(t.name));
@@ -793,9 +793,54 @@ export class EsslSqlServerService {
     return rows || [];
   }
 
+  /**
+   * Seed/update the primary SQL Server connection from environment variables
+   * when ESSL_SQL_HOST, ESSL_SQL_DATABASE (or ESSL_SQL_DB), ESSL_SQL_USER,
+   * and ESSL_SQL_PASSWORD are provided.
+   */
+  public static async ensureDefaultConnectionFromEnv(): Promise<void> {
+    const host = (process.env.ESSL_SQL_HOST || '').trim();
+    const databaseName = (process.env.ESSL_SQL_DATABASE || process.env.ESSL_SQL_DB || '').trim();
+    const username = (process.env.ESSL_SQL_USER || '').trim();
+    const password = (process.env.ESSL_SQL_PASSWORD || '').trim();
+    if (!host || !databaseName || !username || !password) return;
+
+    try {
+      await ensureEsslSqlSchema();
+      await this.saveConnection({
+        id: 'essl_sql_env_primary',
+        name: process.env.ESSL_SQL_NAME || 'ESSL Primary SQL Server (.env)',
+        host,
+        port: Number(process.env.ESSL_SQL_PORT || 1433),
+        databaseName,
+        username,
+        password,
+        encryptConnection: process.env.ESSL_SQL_ENCRYPT === 'true',
+        trustServerCertificate: process.env.ESSL_SQL_TRUST_CERT !== 'false',
+        readOnlyMode: true,
+        syncIntervalSeconds: Math.max(15, Number(process.env.ESSL_SQL_POLL_INTERVAL_SECONDS || 60)),
+        autoSyncEnabled: process.env.ESSL_SQL_AUTO_SYNC !== 'false',
+        tableMapping: {
+          attendanceTable: (process.env.ESSL_SQL_ATTENDANCE_TABLE || '').trim() || undefined,
+          monthlyTablePattern: (process.env.ESSL_SQL_MONTHLY_TABLE_PATTERN || 'DeviceLogs_{M}_{YYYY}').trim(),
+          employeeCodeColumn: (process.env.ESSL_SQL_EMP_COL || 'UserId').trim(),
+          punchTimeColumn: (process.env.ESSL_SQL_TIME_COL || 'LogDate').trim(),
+          deviceSerialColumn: (process.env.ESSL_SQL_DEVICE_COL || 'DeviceId').trim(),
+          verifyModeColumn: (process.env.ESSL_SQL_VERIFY_COL || 'C1').trim(),
+          punchStateColumn: (process.env.ESSL_SQL_STATE_COL || 'Direction').trim(),
+        },
+        isActive: true,
+      });
+      console.log(`[essl-sql] Bootstrapped primary SQL Server connection from .env (${host}/${databaseName})`);
+    } catch (err: any) {
+      console.warn('[essl-sql] Failed to bootstrap connection from .env:', err?.message || err);
+    }
+  }
+
   public static startAutoSyncWorker(): void {
     if (this.pollTimer) return;
     console.log('[essl-sql] Background SQL Server sync poller started (15s tick)');
+    this.ensureDefaultConnectionFromEnv().catch(() => {});
     this.pollTimer = setInterval(async () => {
       try {
         await ensureEsslSqlSchema();

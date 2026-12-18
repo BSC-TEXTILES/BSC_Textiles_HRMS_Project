@@ -1,0 +1,82 @@
+/**
+ * ESSL SQL Server Integration Unit Tests
+ * Verifies AES-256-GCM credential encryption, SQL identifier sanitization,
+ * and automatic ESSL eTimeTrackLite / SmartOffice schema detection.
+ */
+import assert from 'node:assert/strict';
+import {
+  encryptSqlPassword,
+  decryptSqlPassword,
+  sanitizeSqlIdentifier,
+  EsslSqlServerService,
+} from '../services/esslSqlServerService.js';
+
+let passed = 0;
+function test(name: string, fn: () => void) {
+  fn();
+  console.log(`  ✔ ${name}`);
+  passed++;
+}
+
+console.log('🧪 ESSL SQL SERVER INTEGRATION TESTS');
+
+test('AES-256-GCM password encryption round-trip', () => {
+  const secret = 'eSSL_S3rv3r!2026#Prod';
+  const encrypted = encryptSqlPassword(secret);
+  assert.notEqual(encrypted, secret);
+  assert.equal(encrypted.split(':').length, 3);
+  assert.equal(decryptSqlPassword(encrypted), secret);
+});
+
+test('SQL identifier sanitizer accepts valid schema.table names and blocks injection', () => {
+  assert.equal(sanitizeSqlIdentifier('dbo.DeviceLogs_12_2026', 'table'), '[dbo].[DeviceLogs_12_2026]');
+  assert.equal(sanitizeSqlIdentifier('[dbo].[UserId]', 'col'), '[dbo].[UserId]');
+  assert.throws(() => sanitizeSqlIdentifier('DeviceLogs; DROP TABLE Users;--', 'table'));
+  assert.throws(() => sanitizeSqlIdentifier('', 'table'));
+});
+
+test('detectEsslMapping auto-detects eTimeTrackLite monthly tables, Employees, and Devices', () => {
+  const mapping = EsslSqlServerService.detectEsslMapping([
+    {
+      schema: 'dbo',
+      name: 'DeviceLogs_12_2026',
+      columns: [
+        { name: 'DeviceLogId', dataType: 'int' },
+        { name: 'DeviceId', dataType: 'int' },
+        { name: 'UserId', dataType: 'nvarchar' },
+        { name: 'LogDate', dataType: 'datetime' },
+        { name: 'Direction', dataType: 'nvarchar' },
+        { name: 'C1', dataType: 'nvarchar' },
+      ],
+    },
+    {
+      schema: 'dbo',
+      name: 'Employees',
+      columns: [
+        { name: 'EmployeeId', dataType: 'int' },
+        { name: 'EmployeeCode', dataType: 'nvarchar' },
+        { name: 'EmployeeName', dataType: 'nvarchar' },
+      ],
+    },
+    {
+      schema: 'dbo',
+      name: 'Devices',
+      columns: [
+        { name: 'DeviceId', dataType: 'int' },
+        { name: 'DeviceFName', dataType: 'nvarchar' },
+        { name: 'SerialNumber', dataType: 'nvarchar' },
+        { name: 'IpAddress', dataType: 'nvarchar' },
+      ],
+    },
+  ]);
+
+  assert.ok(mapping, 'Expected mapping to be detected');
+  assert.equal(mapping!.monthlyTablePattern, 'dbo.DeviceLogs_{M}_{YYYY}');
+  assert.equal(mapping!.employeeCodeColumn, 'UserId');
+  assert.equal(mapping!.punchTimeColumn, 'LogDate');
+  assert.equal(mapping!.deviceSerialColumn, 'DeviceId');
+  assert.equal(mapping!.employeesTable, 'dbo.Employees');
+  assert.equal(mapping!.devicesTable, 'dbo.Devices');
+});
+
+console.log(`🎉 All ${passed} ESSL SQL Server integration tests passed.`);
