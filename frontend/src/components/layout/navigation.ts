@@ -53,6 +53,12 @@ import {
   PartyPopper,
   Briefcase,
   FileSpreadsheet,
+  UploadCloud,
+  RefreshCcw,
+  Download,
+  AlertTriangle,
+  SlidersHorizontal,
+  Table2,
   Cookie,
   UserPlus,
   Bell,
@@ -66,6 +72,10 @@ import {
   OPERATIONS_ROUTE_ROLES,
   PAYROLL_ROUTE_ROLES,
   WORKFORCE_ROUTE_ROLES,
+  EXCEL_ROUTE_ROLES,
+  EXCEL_HR_ROLES,
+  EXCEL_EXPORT_ROLES,
+  EXCEL_ADMIN_ROLES,
   roleInGroup,
 } from '@/lib/roles';
 
@@ -73,6 +83,10 @@ const ADMIN = [...ADMIN_ROLES];
 const WORKFORCE = [...WORKFORCE_ROUTE_ROLES];
 const PAYROLL = [...PAYROLL_ROUTE_ROLES];
 const OPERATIONS = [...OPERATIONS_ROUTE_ROLES];
+const EXCEL_ALL = [...EXCEL_ROUTE_ROLES];
+const EXCEL_HR = [...EXCEL_HR_ROLES];
+const EXCEL_EXPORT = [...EXCEL_EXPORT_ROLES];
+const EXCEL_ADMIN = [...EXCEL_ADMIN_ROLES];
 const HIRING = [...HIRING_ROUTE_ROLES];
 
 export interface NavItem {
@@ -150,6 +164,27 @@ export const enterpriseNavigation: NavSectionConfig[] = [
       { title: 'Reset Employee Credentials', href: '/employees/reset-credentials', icon: Lock, moduleKey: 'USERS', roles: WORKFORCE },
       { title: 'Account Activation / Deactivation', href: '/employees/activation', icon: UserMinus, moduleKey: 'USERS', roles: WORKFORCE },
       { title: 'Full & Final Settlement', href: '/employees/former', icon: Banknote, badge: 'Settlement', roles: [...WORKFORCE, ...PAYROLL] },
+    ],
+  },
+  {
+    title: 'Excel Management',
+    theme: theme(
+      'text-lime-200',
+      'bg-lime-400',
+      'bg-[#092b69] text-white shadow-md border-l-[3.5px] border-lime-300',
+      'hover:text-white hover:bg-white/10',
+      'text-lime-300 group-hover:text-white'
+    ),
+    items: [
+      { title: 'Excel Dashboard', href: '/excel-management', icon: FileSpreadsheet, roles: EXCEL_HR },
+      { title: 'Upload Excel', href: '/excel-management/upload', icon: UploadCloud, roles: EXCEL_HR },
+      { title: 'Employee Master Data', href: '/excel-management/employees', icon: Table2, roles: EXCEL_ALL },
+      { title: 'Automatic Synchronisation', href: '/excel-management/sync', icon: RefreshCcw, roles: EXCEL_HR, badge: 'Live' },
+      { title: 'Import History', href: '/excel-management/history', icon: History, roles: EXCEL_HR },
+      { title: 'Export Employee Data', href: '/excel-management/export', icon: Download, roles: EXCEL_EXPORT },
+      { title: 'Error Management', href: '/excel-management/errors', icon: AlertTriangle, roles: EXCEL_HR },
+      { title: 'Synchronisation Settings', href: '/excel-management/settings', icon: SlidersHorizontal, roles: EXCEL_ADMIN },
+      { title: 'Audit History', href: '/excel-management/audit', icon: ListChecks, roles: EXCEL_HR },
     ],
   },
   {

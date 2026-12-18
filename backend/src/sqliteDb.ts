@@ -102,10 +102,9 @@ class SqliteEngine {
     // 3. Auto-initialize schema & master seed if newly created
     if (isNewDb) {
       this.bootstrapSchemaAndSeed();
-    } else {
-      // Verify schema integrity
-      this.ensureTablesExist();
     }
+    // Verify schema integrity & apply incremental SQLite columns/tables
+    this.ensureTablesExist();
   }
 
   private bootstrapSchemaAndSeed() {
@@ -159,6 +158,55 @@ class SqliteEngine {
         console.log('[SQLite Engine] Tables missing in existing DB. Bootstrapping...');
         this.bootstrapSchemaAndSeed();
       }
+      // Ensure incremental security columns on `user`
+      const userCols = (this.db!.prepare('PRAGMA table_info("user")').all() as Array<{ name: string }>).map((c) => c.name);
+      const missingUserCols: Array<[string, string]> = [
+        ['lockedUntil', 'TEXT'],
+        ['failedLoginAttempts', 'INTEGER NOT NULL DEFAULT 0'],
+        ['consecutiveLockouts', 'INTEGER NOT NULL DEFAULT 0'],
+        ['lastFailedLoginAt', 'TEXT'],
+        ['mustChangePassword', 'INTEGER NOT NULL DEFAULT 0'],
+        ['passwordExpiresAt', 'TEXT'],
+        ['accessStatus', "TEXT NOT NULL DEFAULT 'ACTIVE'"],
+      ];
+      for (const [col, def] of missingUserCols) {
+        if (!userCols.includes(col)) {
+          this.db!.exec(`ALTER TABLE "user" ADD COLUMN "${col}" ${def}`);
+        }
+      }
+      // Ensure `ip_rules` table exists
+      this.db!.exec(`
+        CREATE TABLE IF NOT EXISTS ip_rules (
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          ipAddress TEXT,
+          cidr TEXT,
+          label TEXT,
+          reason TEXT,
+          source TEXT DEFAULT 'manual',
+          enabled INTEGER NOT NULL DEFAULT 1,
+          hits INTEGER NOT NULL DEFAULT 0,
+          expiresAt TEXT,
+          createdById TEXT,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
+      // Ensure `login_attempt` table exists
+      this.db!.exec(`
+        CREATE TABLE IF NOT EXISTS login_attempt (
+          id TEXT PRIMARY KEY,
+          email TEXT NOT NULL,
+          ipAddress TEXT,
+          userAgent TEXT,
+          success INTEGER NOT NULL DEFAULT 0,
+          failureReason TEXT,
+          userId TEXT,
+          locationId TEXT,
+          deviceFingerprint TEXT,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+          updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
     } catch (err: any) {
       console.error('[SQLite Engine] Error checking tables:', err.message);
     }
@@ -172,6 +220,11 @@ class SqliteEngine {
 
     // NOW(3) or NOW() -> datetime('now', 'localtime')
     s = s.replace(/\bNOW\(\d*\)/gi, "datetime('now', 'localtime')");
+
+    // SELECT ... FOR UPDATE / LOCK IN SHARE MODE: SQLite has no row locks (writes
+    // are serialised per database), so the clause is dropped rather than failing.
+    s = s.replace(/\s+FOR\s+UPDATE(\s+(NOWAIT|SKIP\s+LOCKED))?\s*$/i, '');
+    s = s.replace(/\s+LOCK\s+IN\s+SHARE\s+MODE\s*$/i, '');
 
     // CURDATE() -> date('now', 'localtime')
     s = s.replace(/\bCURDATE\(\)/gi, "date('now', 'localtime')");

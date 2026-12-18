@@ -26,16 +26,8 @@ export default function IncentiveCalculationPage() {
         api.get('/incentives/rules').catch(() => null),
         api.get('/incentives/transactions?limit=25').catch(() => null),
       ]);
-      setRules(rulesRes?.data?.rules || [
-        { id: 1, name: 'Early Login Punctuality Incentive', ratePerSecond: 0.05, maxDaily: 50, status: 'ACTIVE' },
-        { id: 2, name: 'Bridal High-Ticket Closing Bonus (1%)', ratePerSecond: null, maxDaily: 5000, status: 'ACTIVE' },
-        { id: 3, name: 'Festival Shift Full Attendance Allowance', ratePerSecond: null, maxDaily: 250, status: 'ACTIVE' },
-      ]);
-      setTransactions(transRes?.data?.transactions || [
-        { id: 'TX-101', employee: { fullName: 'Rajeshwari V. Patil', employeeCode: 'BSC-EMP-0042' }, ruleName: 'Early Login Incentive', amount: 35.0, calculationBasis: '420s @ ₹0.083/s', createdAt: new Date().toISOString() },
-        { id: 'TX-102', employee: { fullName: 'Amit Deshpande', employeeCode: 'BSC-EMP-0089' }, ruleName: 'Overtime 1.25x Credit', amount: 187.5, calculationBasis: '90 mins OT @ 1.25x', createdAt: new Date(Date.now() - 3600000).toISOString() },
-        { id: 'TX-103', employee: { fullName: 'Veeranna Pattar', employeeCode: 'BSC-MGR-0021' }, ruleName: 'Night Shift Yard Differential', amount: 120.0, calculationBasis: 'Shift C Night Premium', createdAt: new Date(Date.now() - 7200000).toISOString() },
-      ]);
+      setRules(rulesRes?.data?.rules || []);
+      setTransactions(transRes?.data?.transactions || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -67,12 +59,15 @@ export default function IncentiveCalculationPage() {
           </div>
 
           <button
-            onClick={() => toast.success('Recalculated current pay-cycle incentive ledger!')}
+            onClick={async () => {
+              await fetchIncentiveData();
+              toast.success('Incentive ledger refreshed from live database!');
+            }}
             className="inline-flex items-center gap-space-xs px-space-md py-space-xs bg-primary text-on-primary hover:bg-slate-800 transition-colors rounded-lg font-label-lg text-label-lg shadow-sm font-bold mt-3 md:mt-0"
             type="button"
           >
             <span className="material-symbols-outlined text-[18px]">calculate</span>
-            Trigger Recalculation
+            Refresh Ledger
           </button>
         </div>
 

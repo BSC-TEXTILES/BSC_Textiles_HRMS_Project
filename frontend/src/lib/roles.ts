@@ -136,3 +136,30 @@ export function sanitizeCallbackUrl(
     return fallback;
   }
 }
+
+/**
+ * Excel Management (`/excel-management`). The backend decides the exact
+ * capabilities from the saved synchronisation settings (`GET /excel-sync/me`);
+ * these groups only decide which routes a role may open at all.
+ */
+export const EXCEL_ROUTE_ROLES = [
+  'SUPER_ADMIN',
+  'ADMIN',
+  'HR',
+  'HR_MANAGER',
+  'HR_EXECUTIVE',
+  'PAYROLL_MANAGER',
+  'LOCATION_MANAGER',
+  'FLOOR_MANAGER',
+  'DEPARTMENT_MANAGER',
+  'TEAM_LEAD',
+] as const;
+
+/** Dashboard, uploads, synchronisation, history, errors and audit. */
+export const EXCEL_HR_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR', 'HR_MANAGER', 'HR_EXECUTIVE'] as const;
+
+/** Employee data exports. */
+export const EXCEL_EXPORT_ROLES = [...EXCEL_HR_ROLES, 'PAYROLL_MANAGER'] as const;
+
+/** Synchronisation settings (only a Super Admin can change the mapping or confirm it). */
+export const EXCEL_ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'] as const;

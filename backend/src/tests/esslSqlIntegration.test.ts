@@ -9,6 +9,9 @@ import {
   decryptSqlPassword,
   sanitizeSqlIdentifier,
   parseSqlServerTarget,
+  instantToSqlServerWallDate,
+  sqlServerValueToWallString,
+  normalizeEsslSqlPunchState,
   EsslSqlServerService,
 } from '../services/esslSqlServerService.js';
 
@@ -76,8 +79,26 @@ test('detectEsslMapping auto-detects eTimeTrackLite monthly tables, Employees, a
   assert.equal(mapping!.employeeCodeColumn, 'UserId');
   assert.equal(mapping!.punchTimeColumn, 'LogDate');
   assert.equal(mapping!.deviceSerialColumn, 'DeviceId');
+  assert.equal(mapping!.verifyModeColumn, undefined);
+  assert.equal(mapping!.punchStateColumn, 'Direction');
   assert.equal(mapping!.employeesTable, 'dbo.Employees');
   assert.equal(mapping!.devicesTable, 'dbo.Devices');
+});
+
+test('SQL Server wall-clock DATETIME conversion preserves IST without 5:30h shift', () => {
+  // 04:00:00Z is 09:30:00 IST
+  const utcInstant = new Date('2026-12-18T04:00:00.000Z');
+  const wallDate = instantToSqlServerWallDate(utcInstant, 'Asia/Kolkata');
+  assert.equal(wallDate.toISOString(), '2026-12-18T09:30:00.000Z');
+  assert.equal(sqlServerValueToWallString(wallDate), '2026-12-18 09:30:00');
+});
+
+test('normalizeEsslSqlPunchState maps Direction/C1 strings to ZK punchState codes', () => {
+  assert.equal(normalizeEsslSqlPunchState('in'), 0);
+  assert.equal(normalizeEsslSqlPunchState('OUT'), 1);
+  assert.equal(normalizeEsslSqlPunchState('0'), 0);
+  assert.equal(normalizeEsslSqlPunchState('1'), 1);
+  assert.equal(normalizeEsslSqlPunchState(null), null);
 });
 
 test('parseSqlServerTarget splits HOST\\INSTANCE and omits fixed port for named instances', () => {

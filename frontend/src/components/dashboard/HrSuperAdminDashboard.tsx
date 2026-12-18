@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEmployeeLiveSync } from '@/hooks/useEmployeeLiveSync';
 import Link from 'next/link';
 import {
   Users,
@@ -161,6 +162,8 @@ export function HrSuperAdminDashboard({ onOpenAddEmployee }: HrSuperAdminDashboa
   useEffect(() => {
     fetchCommandCenter();
   }, [fetchCommandCenter]);
+
+  useEmployeeLiveSync(fetchCommandCenter);
 
   useEffect(() => {
     Promise.all([

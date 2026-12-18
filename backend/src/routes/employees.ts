@@ -8,6 +8,7 @@ import { validate } from '../middleware/validation.js';
 import { container } from '../core/container/ServiceContainer.js';
 import employeeDocumentRoutes from './employeeDocuments.js';
 import { UserUploadService } from '../services/userUploadService.js';
+import { storedPhotoPath } from '../services/excelSync/photoSync.js';
 import { PasswordService } from '../services/passwordService.js';
 import { generateEmployeeProfilePdf } from '../services/employeeProfilePdfService.js';
 import fs from 'node:fs/promises';
@@ -1761,6 +1762,10 @@ router.post('/:id/photo', authorize('EDIT'), async (req: AuthRequest, res) => {
       pose,
     });
 
+    try {
+      socketIO.emit('employee:updated', { id: employeeId, photoUrl: result?.photoUrl || null });
+    } catch {}
+
     return res.json(result);
   } catch (error: any) {
     console.error('[Employee Photo Upload Error]:', error);
@@ -1780,6 +1785,12 @@ router.get('/:id/photo', async (req: AuthRequest, res) => {
     const employee = empRows?.[0];
     const empName = employee?.fullName || 'Employee';
     const empCode = employee?.employeeCode || employeeId;
+
+    // `?size=thumb`: 160 px thumbnail produced by photo synchronisation (lists, directory).
+    if (employee && req.query.size === 'thumb') {
+      const thumb = storedPhotoPath(String(empCode), 'thumb');
+      if (thumb) return res.sendFile(thumb);
+    }
 
     const userFolders = UserUploadService.ensureUserFolder(empName, empCode);
     for (const folder of userFolders) {
@@ -1817,6 +1828,10 @@ router.delete('/:id/photo', authorize('EDIT'), async (req: AuthRequest, res) => 
         await fs.unlink(photoPath);
       } catch {}
     }
+
+    try {
+      socketIO.emit('employee:updated', { id: employeeId, employeeCode: empCode, photoUrl: null });
+    } catch {}
 
     return res.json({ success: true, message: 'Profile photo removed successfully' });
   } catch (error: any) {

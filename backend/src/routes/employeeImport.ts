@@ -35,6 +35,15 @@ import {
   getEmployeeIdPolicy,
   setEmployeeIdPolicy,
 } from '../services/employeeIdService.js';
+import {
+  autoSyncEmployeeFile,
+  buildEmployeeExportPdf,
+  buildEmployeeExportWorkbook,
+  getEmployeeSyncMonitor,
+  getSavedColumnMapping,
+  saveColumnMapping,
+  syncBulkEmployeePhotos,
+} from '../services/employeeSyncService.js';
 
 const router = Router();
 router.use(authenticate);
@@ -493,6 +502,89 @@ router.get('/columns', authorize('VIEW'), importAccess('view'), async (_req: Aut
   res.json({ columns: IMPORT_COLUMNS });
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Saved One-Time Excel Column Mapping, Auto-Sync, Bulk Photos & Sync Monitor
+// ─────────────────────────────────────────────────────────────────────────────
+router.get('/column-mapping', authorize('VIEW'), importAccess('view'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const mapping = await getSavedColumnMapping();
+    res.json({ mapping });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to load saved column mapping', message: err?.message });
+  }
+});
+
+router.put('/column-mapping', authorize('EDIT'), importAccess('edit'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { mappingName, columnMap, defaultLocationCode } = req.body || {};
+    if (!columnMap || typeof columnMap !== 'object') {
+      return res.status(400).json({ error: 'columnMap object is required' });
+    }
+    const mapping = await saveColumnMapping({
+      mappingName,
+      columnMap,
+      defaultLocationCode,
+      userId: req.user!.id,
+    });
+    res.json({ mapping });
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to save column mapping', message: err?.message });
+  }
+});
+
+router.post('/auto-sync', uploadLimiter, authorize('EDIT'), importAccess('edit'), async (req: AuthRequest, res: Response) => {
+  try {
+    const { fileName, fileBase64, csv, mode, force } = req.body || {};
+    if (!fileName) {
+      return res.status(400).json({ error: 'fileName is required' });
+    }
+    if (rejectUnsafeFile(String(fileName), res)) return;
+
+    const actor = toActor(req);
+    const result = await autoSyncEmployeeFile({
+      fileName: String(fileName),
+      fileBase64: fileBase64 ? String(fileBase64) : undefined,
+      csv: csv ? String(csv) : undefined,
+      mode: mode || 'upsert',
+      force: Boolean(force),
+      actor,
+    });
+    res.json(result);
+  } catch (err: any) {
+    console.error('Auto-sync error:', err);
+    res.status(500).json({ error: 'Automatic Excel synchronisation failed', message: err?.message });
+  }
+});
+
+router.post('/photos', uploadLimiter, authorize('EDIT'), importAccess('edit'), async (req: AuthRequest, res: Response) => {
+  try {
+    const items = Array.isArray(req.body?.photos) ? req.body.photos : [];
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'photos array is required' });
+    }
+    if (items.length > 250) {
+      return res.status(400).json({ error: 'Maximum 250 photos per batch' });
+    }
+    const actor = toActor(req);
+    const result = await syncBulkEmployeePhotos(items, actor);
+    res.json(result);
+  } catch (err: any) {
+    console.error('Bulk photo sync error:', err);
+    res.status(500).json({ error: 'Bulk photo synchronisation failed', message: err?.message });
+  }
+});
+
+router.get('/sync-monitor', authorize('VIEW'), importAccess('view'), async (req: AuthRequest, res: Response) => {
+  try {
+    const actor = toActor(req);
+    const data = await getEmployeeSyncMonitor(actor);
+    res.json(data);
+  } catch (err: any) {
+    console.error('Sync monitor error:', err);
+    res.status(500).json({ error: 'Failed to load sync monitor', message: err?.message });
+  }
+});
+
 
 // ─────────────────────────────────────────────────────────────────────────────
 // GET /backups — list verified database backups
@@ -596,6 +688,58 @@ employeeExportRouter.get(
     } catch (err: any) {
       console.error('Employee export error:', err);
       res.status(500).json({ error: 'Failed to export employee records' });
+    }
+  }
+);
+
+employeeExportRouter.get(
+  '/xlsx',
+  exportLimiter,
+  authorize('VIEW'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const actor = toActor(req);
+      const unmask = String(req.query.unmask || '') === 'true';
+      const result = await buildEmployeeExportWorkbook({
+        actor,
+        locationId: req.query.locationId ? String(req.query.locationId) : undefined,
+        departmentId: req.query.departmentId ? String(req.query.departmentId) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        search: req.query.search ? String(req.query.search) : undefined,
+        unmaskSensitive: unmask,
+      });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(result.buffer);
+    } catch (err: any) {
+      console.error('Employee XLSX export error:', err);
+      res.status(500).json({ error: 'Failed to export employee Excel workbook' });
+    }
+  }
+);
+
+employeeExportRouter.get(
+  '/pdf',
+  exportLimiter,
+  authorize('VIEW'),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const actor = toActor(req);
+      const result = await buildEmployeeExportPdf({
+        actor,
+        locationId: req.query.locationId ? String(req.query.locationId) : undefined,
+        departmentId: req.query.departmentId ? String(req.query.departmentId) : undefined,
+        status: req.query.status ? String(req.query.status) : undefined,
+        search: req.query.search ? String(req.query.search) : undefined,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="${result.fileName}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(result.buffer);
+    } catch (err: any) {
+      console.error('Employee PDF export error:', err);
+      res.status(500).json({ error: 'Failed to export employee PDF' });
     }
   }
 );

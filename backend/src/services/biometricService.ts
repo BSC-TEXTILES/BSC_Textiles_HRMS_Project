@@ -1158,19 +1158,27 @@ async function finishSync(
 
 export async function syncAllDevices(triggerType = 'MANUAL_USER'): Promise<any[]> {
   const devices = await listDeviceConfigs(true);
-  const results: any[] = [];
-  for (const device of devices) {
-    try {
-      results.push(await syncSingleDevice(device.id, triggerType as any));
-    } catch (err: any) {
-      results.push({
-        deviceId: device.id, serialNumber: device.serialNumber, deviceName: device.name, locationCode: device.locationCode,
-        recordsPulled: 0, recordsInserted: 0, recordsSkipped: 0, recordsRejected: 0,
-        status: 'FAILED', errorMessage: err.message, latencyMs: 0, durationMs: 0,
-      });
-    }
-  }
-  return results;
+  const settled = await Promise.allSettled(
+    devices.map((device) => syncSingleDevice(device.id, triggerType as any))
+  );
+  return settled.map((outcome, idx) => {
+    if (outcome.status === 'fulfilled') return outcome.value;
+    const device = devices[idx];
+    return {
+      deviceId: device.id,
+      serialNumber: device.serialNumber,
+      deviceName: device.name,
+      locationCode: device.locationCode,
+      recordsPulled: 0,
+      recordsInserted: 0,
+      recordsSkipped: 0,
+      recordsRejected: 0,
+      status: 'FAILED',
+      errorMessage: outcome.reason?.message || 'Sync failed',
+      latencyMs: 0,
+      durationMs: 0,
+    };
+  });
 }
 
 // ─── Registry CRUD (kept as the stable service surface for routes) ───────────

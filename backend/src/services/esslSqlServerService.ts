@@ -11,6 +11,7 @@ import crypto from 'node:crypto';
 import sql from 'mssql';
 import { pool } from '../nativeDb.js';
 import { ingestPunches, IngestPunchInput } from './biometric/ingest.js';
+import { formatWallString, instantToWallParts, toSafePunchInstant } from './biometric/timeCodec.js';
 import { socketIO } from '../socket.js';
 
 export interface EsslTableMapping {
@@ -207,6 +208,47 @@ export async function ensureEsslSqlSchema(): Promise<void> {
   } catch (err: any) {
     console.warn('[essl-sql] Schema check warning:', err?.message || err);
   }
+}
+
+/**
+ * Convert an absolute UTC instant into a Date whose UTC fields hold the wall-clock
+ * digits of `timeZone` (e.g. Asia/Kolkata), because `tedious` (useUTC: true)
+ * serialises Date parameters using their UTC components when querying SQL Server
+ * DATETIME columns that store naive local wall time.
+ */
+export function instantToSqlServerWallDate(instant: Date, timeZone = 'Asia/Kolkata'): Date {
+  const w = instantToWallParts(instant, timeZone);
+  return new Date(Date.UTC(w.year, w.month - 1, w.day, w.hour, w.minute, w.second, w.ms));
+}
+
+/**
+ * Extract naive wall-clock string ('YYYY-MM-DD HH:mm:ss') from a SQL Server DATETIME
+ * value returned by `tedious` (whose UTC components represent the stored wall time).
+ */
+export function sqlServerValueToWallString(val: unknown): string | null {
+  if (val === null || val === undefined || val === '') return null;
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return null;
+    return formatWallString(val, 'UTC', false);
+  }
+  return String(val).trim() || null;
+}
+
+/**
+ * Normalise eSSL SQL Server Direction / C1 values ('in', 'out', '0', '1', etc.)
+ * into ZK punchState codes (0 = CHECK_IN, 1 = CHECK_OUT, etc.), or null if unknown.
+ */
+export function normalizeEsslSqlPunchState(raw: unknown): number | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : null;
+  const s = String(raw).trim().toLowerCase();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return Number(s);
+  if (s === 'in' || s === 'i' || s === 'check_in' || s === 'checkin' || s === 'entry') return 0;
+  if (s === 'out' || s === 'o' || s === 'check_out' || s === 'checkout' || s === 'exit') return 1;
+  if (s === 'break_out' || s === 'breakout') return 2;
+  if (s === 'break_in' || s === 'breakin') return 3;
+  return null;
 }
 
 export function parseSqlServerTarget(
@@ -496,7 +538,7 @@ export class EsslSqlServerService {
     const punchTimeCol = pick(['LogDate', 'PunchTime', 'CheckTime', 'punch_time', 'AttTime']) || cols[1] || cols[0];
     const idCol = pick(['DeviceLogId', 'Id', 'LogId', 'id']);
     const serialCol = pick(['DeviceId', 'SerialNumber', 'DeviceSerial', 'SN', 'terminal_sn']);
-    const verifyCol = pick(['VerifyMode', 'VerificationMode', 'verify_type', 'C1']);
+    const verifyCol = pick(['VerifyMode', 'VerificationMode', 'verify_type', 'AttType']);
     const stateCol = pick(['Direction', 'C1', 'PunchState', 'punch_state', 'InOutMode']);
 
     const empTable = tables.find((t) => /^(Employees|Employee|USERINFO|personnel_employee)$/i.test(t.name));
@@ -615,9 +657,29 @@ export class EsslSqlServerService {
 
       // Build watermark (default: last 7 days on initial sync; otherwise 5s overlap from lastWatermarkTime)
       const prevWatermark = connRow.lastWatermarkTime ? new Date(connRow.lastWatermarkTime) : null;
-      const sinceDate = prevWatermark
+      const sinceInstant = prevWatermark
         ? new Date(prevWatermark.getTime() - 5000)
         : new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      const sinceDate = instantToSqlServerWallDate(sinceInstant, 'Asia/Kolkata');
+
+      // Optional DeviceId -> SerialNumber lookup from eSSL Devices master table
+      const deviceIdToSerial = new Map<string, string>();
+      if (mapping.devicesTable && mapping.deviceSerialMasterColumn) {
+        try {
+          const safeDevTable = sanitizeSqlIdentifier(mapping.devicesTable, 'devicesTable');
+          const safeDevSnCol = sanitizeSqlIdentifier(mapping.deviceSerialMasterColumn, 'deviceSerialMasterColumn');
+          const devRes = await mssqlPool.request().query(
+            `SELECT CAST(DeviceId AS VARCHAR(64)) AS devKey, ${safeDevSnCol} AS sn FROM ${safeDevTable}`
+          );
+          for (const d of devRes.recordset || []) {
+            if (d.devKey != null && d.sn) {
+              deviceIdToSerial.set(String(d.devKey).trim(), String(d.sn).trim());
+            }
+          }
+        } catch {
+          // Devices table may not have DeviceId column in non-eTimeTrackLite schemas
+        }
+      }
 
       const selectCols = [
         `${safeEmpCol} AS enrollmentNumber`,
@@ -679,17 +741,21 @@ export class EsslSqlServerService {
       let maxId: string | null = connRow.lastWatermarkId || null;
 
       const punches: IngestPunchInput[] = records.map((r: any) => {
-        const pt = r.punchTime instanceof Date ? r.punchTime : new Date(r.punchTime);
-        if (!Number.isNaN(pt.getTime()) && (!maxTime || pt > maxTime)) {
-          maxTime = pt;
+        const wallStr = sqlServerValueToWallString(r.punchTime);
+        const parsed = wallStr ? toSafePunchInstant(wallStr, { timeZone: 'Asia/Kolkata' }) : null;
+        const instant = parsed?.ok && parsed.instant ? parsed.instant : null;
+        if (instant && (!maxTime || instant > maxTime)) {
+          maxTime = instant;
           if (r.sourceRowId != null) maxId = String(r.sourceRowId);
         }
+        const rawDev = r.deviceSerial != null ? String(r.deviceSerial).trim() : '';
+        const resolvedSerial = (rawDev && deviceIdToSerial.get(rawDev)) || rawDev || defaultSerial;
         return {
-          serialNumber: String(r.deviceSerial || defaultSerial).trim(),
+          serialNumber: resolvedSerial,
           enrollmentNumber: String(r.enrollmentNumber || '').trim(),
-          punchTime: pt,
-          verifyMode: r.verifyMode ?? 1,
-          punchState: r.punchState ?? null,
+          punchTime: wallStr ?? r.punchTime,
+          verifyMode: r.verifyMode ?? null,
+          punchState: normalizeEsslSqlPunchState(r.punchState),
           source: 'CONNECTOR',
         };
       });

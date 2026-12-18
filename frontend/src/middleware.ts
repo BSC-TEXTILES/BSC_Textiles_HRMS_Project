@@ -1,6 +1,6 @@
 import { withAuth } from 'next-auth/middleware';
 import { NextResponse } from 'next/server';
-import { getRoleHomePath } from '@/lib/roles';
+import { getRoleHomePath, EXCEL_ROUTE_ROLES, EXCEL_EXPORT_ROLES, EXCEL_ADMIN_ROLES, EXCEL_HR_ROLES } from '@/lib/roles';
 
 /**
  * Run on the Node.js runtime instead of the Edge runtime. Vercel Services
@@ -64,6 +64,23 @@ const ROUTE_RULES: Array<{ prefix: string; roles: string[]; except?: string[] }>
     // Every signed-in user may open the profile dossier (their own record is
     // linked from the account menu regardless of role).
     except: ['/employees/profile'],
+  },
+  {
+    // Excel Management: most specific prefixes first (the first matching rule wins).
+    prefix: '/excel-management/employees',
+    roles: [...EXCEL_ROUTE_ROLES],
+  },
+  {
+    prefix: '/excel-management/export',
+    roles: [...EXCEL_EXPORT_ROLES],
+  },
+  {
+    prefix: '/excel-management/settings',
+    roles: [...EXCEL_ADMIN_ROLES],
+  },
+  {
+    prefix: '/excel-management',
+    roles: [...EXCEL_HR_ROLES],
   },
 ];
 
@@ -193,5 +210,7 @@ export const config = {
     '/my-desk/:path*',
     '/profile',
     '/profile/:path*',
+    '/excel-management',
+    '/excel-management/:path*',
   ],
 };

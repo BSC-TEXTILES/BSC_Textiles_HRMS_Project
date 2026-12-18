@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
+import { useEmployeeLiveSync } from '@/hooks/useEmployeeLiveSync';
 import {
   UserMinus,
   Users,
@@ -193,6 +194,8 @@ export default function FormerEmployeesPage() {
     fetchExits();
     fetchAllExits();
   }, [fetchExits, fetchAllExits]);
+
+  useEmployeeLiveSync(fetchExits);
 
   // Synchronized counts matching the current dataset
   const tabCounts = useMemo(() => {

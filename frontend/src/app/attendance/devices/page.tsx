@@ -993,7 +993,14 @@ export default function BiometricDeviceConsole() {
       void fetchFeed();
       void fetchDavReport();
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Sync failed');
+      const status = err?.response?.status;
+      const msg =
+        err?.response?.data?.message ||
+        err?.response?.data?.error ||
+        (status === 504
+          ? 'Terminal unreachable from cloud server — ensure the showroom edge connector or SQL Server sync is running.'
+          : 'Sync failed');
+      toast.error(msg);
     } finally {
       setSyncingDeviceId(null);
     }
@@ -1126,7 +1133,6 @@ export default function BiometricDeviceConsole() {
             insertedTotal += data.result?.recordsInserted ?? 0;
             skippedTotal += data.result?.recordsSkipped ?? 0;
           } catch (e: any) {
-            console.warn(`Sync failed for ${dev.name}`, e?.message);
             failedDevices.push(dev.name || dev.deviceId);
           }
         }
@@ -1134,7 +1140,9 @@ export default function BiometricDeviceConsole() {
         if (failedDevices.length === 0) {
           toast.success(`Sync finished: ${summary}`);
         } else if (failedDevices.length === targetDevices.length) {
-          toast.error(`Sync failed on every device (${failedDevices.join(', ')}). Check device connectivity.`);
+          toast.error(
+            `Direct TCP sync unavailable for ${failedDevices.join(', ')}. If terminals are on a showroom LAN, use the Edge Connector or ESSL SQL Server sync.`
+          );
         } else {
           toast.error(`Sync partly failed on ${failedDevices.join(', ')}. Others: ${summary}`);
         }

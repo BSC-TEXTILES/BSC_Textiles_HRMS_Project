@@ -37,6 +37,7 @@ import { StoreLocationsDrawer } from '@/components/employees/drawers/StoreLocati
 import { CANONICAL_HUB_STORES, type CanonicalHubStore } from '@/components/employees/drawers/storeLocationsHelper';
 import { AddEmployeeDialog } from '@/components/employees/AddEmployeeDialog';
 import { BulkImportModal } from '@/components/employees/BulkImportModal';
+import { EmployeeSyncMonitorModal } from '@/components/employees/EmployeeSyncMonitorModal';
 
 import { useSession } from 'next-auth/react';
 import { useSocket } from '@/context/SocketContext';
@@ -74,6 +75,7 @@ export default function EmployeesPage() {
   // Add Employee & Bulk Import Dialogs
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
+  const [isSyncMonitorOpen, setIsSyncMonitorOpen] = useState(false);
   const [isExportingCSV, setIsExportingCSV] = useState(false);
   const [selectedDetailEmp, setSelectedDetailEmp] = useState<any | null>(null);
   const detailsTriggerRef = useRef<HTMLButtonElement | null>(null);
@@ -197,14 +199,25 @@ export default function EmployeesPage() {
       }
     };
 
+    const handleBulkSync = (data: any) => {
+      fetchEmployees();
+      if (data?.created || data?.updated) {
+        toast.success(`Live sync: ${data.created || 0} created, ${data.updated || 0} updated`);
+      }
+    };
+
     socket.on('employee:created', handleEmployeeCreated);
     socket.on('employee:updated', handleEmployeeUpdated);
+    socket.on('employee:deleted', handleEmployeeUpdated);
     socket.on('face:enrolled', handleFaceEnrolled);
+    socket.on('employees:synced', handleBulkSync);
 
     return () => {
       socket.off('employee:created', handleEmployeeCreated);
       socket.off('employee:updated', handleEmployeeUpdated);
+      socket.off('employee:deleted', handleEmployeeUpdated);
       socket.off('face:enrolled', handleFaceEnrolled);
+      socket.off('employees:synced', handleBulkSync);
     };
   }, [socket, fetchEmployees]);
 
@@ -410,6 +423,15 @@ export default function EmployeesPage() {
               <FolderLock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <span>Employee Documents</span>
             </Link>
+            <button
+              type="button"
+              onClick={() => setIsSyncMonitorOpen(true)}
+              className="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 text-indigo-800 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700/60 px-3.5 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all cursor-pointer"
+              title="Auto-Sync Excel, Bulk Photos, One-Time Mapping & XLSX/PDF Exports"
+            >
+              <RefreshCw className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>Auto-Sync &amp; Monitor</span>
+            </button>
             <button
               type="button"
               onClick={() => setIsImportModalOpen(true)}
@@ -838,6 +860,15 @@ export default function EmployeesPage() {
           isOpen={isImportModalOpen}
           onClose={() => setIsImportModalOpen(false)}
           onSuccess={() => {
+            fetchEmployees();
+            drawerDataCacheRef.current = {};
+          }}
+        />
+
+        <EmployeeSyncMonitorModal
+          open={isSyncMonitorOpen}
+          onClose={() => setIsSyncMonitorOpen(false)}
+          onSynced={() => {
             fetchEmployees();
             drawerDataCacheRef.current = {};
           }}

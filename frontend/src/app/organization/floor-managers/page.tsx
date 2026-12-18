@@ -20,92 +20,7 @@ interface Follower {
   avatar: string;
 }
 
-const INITIAL_FOLLOWERS: Follower[] = [
-  {
-    id: 'FOL-01',
-    name: 'Rajeshwari V. Patil',
-    empCode: 'BSC-EMP-0042',
-    role: 'Senior Floor Specialist',
-    station: 'Bridal & Pure Silk (Counter A)',
-    status: 'ACTIVE',
-    statusText: 'Active on Floor',
-    punchTime: '09:28 AM IN',
-    terminal: 'BEL-IN-02 RFID',
-    directive: 'Missed OUT Punch Flagged',
-    directiveType: 'CORRECTION',
-    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'FOL-02',
-    name: 'Amit Deshpande',
-    empCode: 'BSC-EMP-0089',
-    role: 'Master Tailor',
-    station: 'Fitting Atelier & Alterations',
-    status: 'ACTIVE',
-    statusText: 'Active on Floor',
-    punchTime: '11:28 AM IN',
-    terminal: 'BEL-IN-01 Turnstile',
-    directive: 'Late Grace Waiver Pending',
-    directiveType: 'CORRECTION',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'FOL-03',
-    name: 'Kavita M.',
-    empCode: 'BSC-EMP-0144',
-    role: 'Cashier & POS Lead',
-    station: 'POS Checkout Desk 01–04',
-    status: 'LUNCH',
-    statusText: 'Lunch Break (32m / 45m)',
-    punchTime: '09:34 AM IN',
-    terminal: 'BEL-POS-01',
-    directive: 'Vault EOD Balance Reconciled',
-    directiveType: 'CLEAR',
-    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'FOL-04',
-    name: 'Priyanka Nayak',
-    empCode: 'BSC-EMP-0155',
-    role: 'Customer Sales Executive',
-    station: 'Visual Merchandising North',
-    status: 'ACTIVE',
-    statusText: 'Active on Floor',
-    punchTime: '09:25 AM IN',
-    terminal: 'BEL-IN-02 RFID',
-    directive: 'Zebra TC52 Device Assigned',
-    directiveType: 'ASSET',
-    avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'FOL-05',
-    name: 'Basavaraj Patil',
-    empCode: 'BSC-EMP-0034',
-    role: 'Finished Goods Depot Handler',
-    station: 'Basement Storage & Vault',
-    status: 'ACTIVE',
-    statusText: 'Active on Floor',
-    punchTime: '08:58 AM IN',
-    terminal: 'BEL-LOG-01',
-    directive: 'Biometric Face Enrollment Due',
-    directiveType: 'KYC',
-    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=200&q=80',
-  },
-  {
-    id: 'FOL-06',
-    name: 'Sneha Kulkarni',
-    empCode: 'BSC-EMP-0118',
-    role: 'Bridal Silk Consultant',
-    station: 'Bridal & Pure Silk (Counter B)',
-    status: 'LEAVE',
-    statusText: 'On Approved Casual Leave',
-    punchTime: 'Weekly Off / Approved CL',
-    terminal: 'Form F Slip #LV-9921',
-    directive: 'Counter Covered by Radha S.',
-    directiveType: 'CLEAR',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
-  },
-];
+const INITIAL_FOLLOWERS: Follower[] = [];
 
 export default function FloorManagersPage() {
   const [followers, setFollowers] = useState<Follower[]>(INITIAL_FOLLOWERS);
@@ -123,11 +38,35 @@ export default function FloorManagersPage() {
 
   const fetchFloorStats = useCallback(async () => {
     try {
-      const { data } = await api.get('/reports/dashboard-summary');
+      const [summaryRes, empRes] = await Promise.all([
+        api.get('/reports/dashboard-summary').catch(() => null),
+        api.get('/employees', { params: { status: 'ACTIVE', limit: 60 } }).catch(() => null),
+      ]);
+      const data = summaryRes?.data;
       const roster = Number(data?.totalEmployees || 0);
       const present = Number(data?.present || 0);
       const weeklyOff = Number(data?.weeklyOff || 0);
       setFloorStats(roster > 0 ? { present, roster, weeklyOff } : null);
+
+      const empList = empRes?.data?.employees || empRes?.data?.data || [];
+      if (Array.isArray(empList)) {
+        setFollowers(
+          empList.map((emp: any) => ({
+            id: emp.id,
+            name: emp.fullName || 'Employee',
+            empCode: emp.employeeCode || '--',
+            role: emp.designation || 'Staff',
+            station: emp.department?.name || emp.section?.name || emp.location?.name || 'Showroom Floor',
+            status: 'ACTIVE' as const,
+            statusText: emp.status === 'ACTIVE' ? 'Active Roster' : String(emp.status || 'ACTIVE'),
+            punchTime: emp.shift?.startTime ? `Shift ${emp.shift.startTime}` : 'Scheduled',
+            terminal: emp.location?.code || 'HRMS',
+            directive: emp.photoUrl ? 'Profile Verified' : 'Photo Pending',
+            directiveType: emp.photoUrl ? ('CLEAR' as const) : ('KYC' as const),
+            avatar: emp.photoUrl || '',
+          }))
+        );
+      }
     } catch {
       setFloorStats(null);
     }

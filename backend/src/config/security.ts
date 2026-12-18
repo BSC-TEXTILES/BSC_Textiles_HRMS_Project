@@ -76,6 +76,19 @@ function requiredSecret(name: string): string {
   return `dev-${name.toLowerCase()}-not-for-production`;
 }
 
+/**
+ * Signing keys are asymmetric: the public half is published as a JWKS, so a
+ * symmetric algorithm (HS256 …) would leak the signing secret and the key
+ * generator cannot produce one. Anything other than ES256 / RS256 falls back
+ * to ES256 instead of breaking every sign-in.
+ */
+function signingAlgorithm(raw: string | undefined): 'ES256' | 'RS256' {
+  const value = (raw || 'ES256').trim().replace(/^["']|["']$/g, '').toUpperCase();
+  if (value === 'ES256' || value === 'RS256') return value;
+  console.warn(`[security] JWT_ALGORITHM="${value}" is not supported (use ES256 or RS256); using ES256.`);
+  return 'ES256';
+}
+
 export const securityConfig = {
   redis: {
     url: (process.env.REDIS_URL || '').trim(),
@@ -144,7 +157,7 @@ export const securityConfig = {
   tokens: {
     issuer: (process.env.JWT_ISSUER || 'bsc-textiles-hrms').trim(),
     audience: (process.env.JWT_AUDIENCE || 'bsc-textiles-hrms-web').trim(),
-    algorithm: (process.env.JWT_ALGORITHM || 'ES256').trim().toUpperCase(),
+    algorithm: signingAlgorithm(process.env.JWT_ALGORITHM),
     accessTtlSeconds: parseDuration(process.env.ACCESS_TOKEN_TTL || '15m') || 900,
     refreshTtlSeconds: parseDuration(process.env.REFRESH_TOKEN_TTL || '7d') || 604800,
     keyRotationDays: num('JWT_KEY_ROTATION_DAYS', 90),

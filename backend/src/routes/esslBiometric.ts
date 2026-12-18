@@ -17,6 +17,7 @@ import { pool } from '../nativeDb.js';
 import { EsslSqlServerService, ensureEsslSqlSchema } from '../services/esslSqlServerService.js';
 import { saveEmployeeBiometricMapping } from '../services/biometricService.js';
 import { retryHeldPunches } from '../services/biometric/review.js';
+import { toUtcMysqlString } from '../services/biometric/timeCodec.js';
 import { AuditService } from '../services/auditService.js';
 
 const router = Router();
@@ -424,8 +425,10 @@ router.get('/punch-history', async (req: AuthRequest, res: Response) => {
     const employeeQuery = req.query.employeeQuery ? String(req.query.employeeQuery).trim() : null;
     const limit = Math.min(Math.max(1, Number(req.query.limit || 100)), 500);
 
-    const conditions = ['DATE(CONVERT_TZ(brp.punchTime, "+00:00", "+05:30")) BETWEEN ? AND ?'];
-    const params: any[] = [from, to];
+    const fromUtc = toUtcMysqlString(new Date(`${from}T00:00:00.000+05:30`));
+    const toUtc = toUtcMysqlString(new Date(`${to}T23:59:59.999+05:30`));
+    const conditions = ['COALESCE(brp.punchTimeUtc, brp.punchTime) BETWEEN ? AND ?'];
+    const params: any[] = [fromUtc, toUtc];
 
     if (scope.selfEmployeeId) {
       conditions.push('(bem.employeeId = ? OR att.employeeId = ?)');

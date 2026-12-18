@@ -45,6 +45,9 @@ import { removeHubballiLocation } from './scripts/removeHubballiLocation.js';
 import { setupOrganizationHubs } from './scripts/setupOrganizationHubs.js';
 import { setupDesignationsSchema } from './scripts/setupDesignationsTable.js';
 import { ensureEmployeeImportSchema } from './scripts/setupEmployeeImportSchema.js';
+import { ensureExcelSyncSchema } from './scripts/setupExcelSyncSchema.js';
+import { startExcelSyncWorker, stopExcelSyncWorker } from './services/excelSync/worker.js';
+import { canJoinExcelSyncRoom } from './services/excelSync/socketAccess.js';
 import { setupPayrollSchema } from './scripts/setupPayrollSchema.js';
 import { setupLateFines } from './scripts/setupLateFines.js';
 import { setupRetailOperations } from './scripts/setupRetailOperations.js';
@@ -332,6 +335,15 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Excel Management live progress: membership is decided server-side from the user's role.
+  socket.on('join:excel-sync', async () => {
+    try {
+      if (userId && (await canJoinExcelSyncRoom(userId))) socket.join('excel-sync');
+    } catch {
+      /* not joined */
+    }
+  });
+
   socket.on('join-stream', (streamId: string) => {
     socket.join(`stream:${streamId}`);
   });
@@ -383,6 +395,8 @@ if (!process.env.VERCEL) {
         ...(isSqliteDev ? [] : [{ name: 'setupDesignationsSchema', run: () => setupDesignationsSchema() }]),
         ...(isSqliteDev ? [] : [{ name: 'setupKycSchema', run: () => setupKycSchema() }]),
         ...(isSqliteDev ? [] : [{ name: 'ensureEmployeeImportSchema', run: () => ensureEmployeeImportSchema() }]),
+        // Excel Management: additive schema for MySQL and SQLite alike.
+        { name: 'ensureExcelSyncSchema', run: () => ensureExcelSyncSchema() },
         ...(isSqliteDev ? [] : [{ name: 'setupPayrollSchema', run: () => setupPayrollSchema() }]),
         ...(isSqliteDev ? [] : [{ name: 'setupLateFines', run: () => setupLateFines({ schemaOnly }) }]),
         ...(isSqliteDev ? [] : [{ name: 'setupRetailOperations', run: () => setupRetailOperations({ schemaOnly }) }]),
@@ -441,6 +455,9 @@ if (!process.env.VERCEL) {
       } else {
         console.warn('[startup] Hiring outbox was not started. Check DATABASE_URL_HQ (or DATABASE_URL when HQ is unset).');
       }
+      if (!failed.includes('ensureExcelSyncSchema') && process.env.EXCEL_SYNC_WORKER_DISABLED !== 'true') {
+        startExcelSyncWorker().catch((err) => console.warn('[startup] Excel sync worker not started:', err?.message));
+      }
       if (failed.length) {
         console.warn('[startup] Initialization incomplete: ' + failed.join(', '));
       } else {
@@ -491,6 +508,7 @@ if (!process.env.VERCEL) {
     // 2. Shut down background workers & shard manager
     try {
       stopHiringOutboxWorker();
+      stopExcelSyncWorker();
       EsslSqlServerService.stopAutoSyncWorker();
     } catch { }
     try {

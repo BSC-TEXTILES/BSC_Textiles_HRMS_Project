@@ -22,6 +22,7 @@ import { useSession } from 'next-auth/react';
 import { DashboardLayout } from '@/components/layout/DashboardLayout';
 import api from '@/lib/api';
 import toast from 'react-hot-toast';
+import { useEmployeeLiveSync } from '@/hooks/useEmployeeLiveSync';
 import { Button } from '@/components/ui/Button';
 import { SHIFTS_CHANGED_EVENT } from '@/lib/shiftRegistry';
 import { Input, Select } from '@/components/ui/Input';
@@ -192,6 +193,8 @@ export default function ActiveEmployeesPage() {
     if (authStatus !== 'authenticated') return;
     loadAll();
   }, [authStatus, loadAll]);
+
+  useEmployeeLiveSync(loadAll);
 
   useEffect(() => {
     setPage(1);

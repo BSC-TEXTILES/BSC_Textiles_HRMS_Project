@@ -14,6 +14,7 @@ import {
   EmployeeAuditPanel,
 } from '@/components/employees/profile/EmployeeHistoryPanels';
 import toast from 'react-hot-toast';
+import { useEmployeeLiveSync } from '@/hooks/useEmployeeLiveSync';
 import {
   User,
   Briefcase,
@@ -291,6 +292,8 @@ export default function EmployeeProfileDossierPage() {
     fetchProfile();
     fetchKycData();
   }, [fetchProfile, fetchKycData]);
+
+  useEmployeeLiveSync(fetchProfile, String(id || ''));
 
   // Computed employee representation with strict data sources
   const emp = useMemo(() => {

@@ -42,14 +42,14 @@ export async function runEmployeeImportTests(baseUrl?: string, token?: string): 
   };
 
   // 1. Template Generation Test
-  await runTest('Download sample CSV template returns 49 standard columns and valid sample rows', async () => {
+  await runTest('Download sample CSV template returns 57 standard columns and valid sample rows', async () => {
     const template = await buildTemplateCsv();
     assert.ok(template, 'Template CSV string must be generated');
     const lines = template.trim().split('\n');
     assert.ok(lines.length >= 3, 'Template must contain header and sample rows');
     
     const headers = lines[0].split(',').map((h) => h.replace(/^"|"$/g, '').trim());
-    assert.strictEqual(headers.length, 49, `Header must contain exactly 49 standard columns, found ${headers.length}`);
+    assert.strictEqual(headers.length, 57, `Header must contain exactly 57 standard columns, found ${headers.length}`);
     assert.ok(headers.includes('employee_id'));
     assert.ok(headers.includes('first_name'));
     assert.ok(headers.includes('mobile_number'));
@@ -178,7 +178,7 @@ BSC-EMP-9999,Vikram,Sharma,9844112244,BEL`;
       assert.ok(text.includes('first_name'));
     });
 
-    await runTest('GET /api/v1/employees/export/csv exports directory respecting 49-column contract', async () => {
+    await runTest('GET /api/v1/employees/export/csv exports directory respecting 57-column contract', async () => {
       const res = await fetch(`${URL}/api/v1/employees/export/csv?limit=10`, {
         headers: { Authorization: `Bearer ${token}` },
       });

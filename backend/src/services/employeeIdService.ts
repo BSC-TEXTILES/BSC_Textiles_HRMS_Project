@@ -24,6 +24,7 @@
  */
 import crypto from 'node:crypto';
 import { prisma, pool } from '../db.js';
+import { getTableColumns } from '../nativeDb.js';
 
 export interface EmployeeIdPolicy {
   formatKey: string;
@@ -80,6 +81,8 @@ function normalisePolicy(raw: any): EmployeeIdPolicy {
 /** Current effective policy: `system_settings` → sequence table → built-in default. */
 export async function getEmployeeIdPolicy(): Promise<EmployeeIdPolicy> {
   try {
+    // A fresh desktop (SQLite) build has no system_settings table; skip the doomed query.
+    if (!(await getTableColumns('system_settings', pool)).size) throw new Error('no system_settings');
     const rows: any[] = await prisma.$queryRaw(
       `SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1`,
       [EMPLOYEE_ID_SETTINGS_KEY]

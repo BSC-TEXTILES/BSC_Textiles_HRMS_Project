@@ -35,7 +35,9 @@ import {
   recordDeviceHeartbeat,
   decoratePunchRow,
   listDeviceAttendanceLog,
+  queueDeviceCommand,
 } from '../services/biometricService.js';
+import { EsslSqlServerService } from '../services/esslSqlServerService.js';
 import {
   loadGlobalSettings,
   saveGlobalSettings,
@@ -1148,6 +1150,29 @@ router.post('/:id/sync', authorize('EDIT'), async (req: AuthRequest, res) => {
       return res.status(403).json({ error: 'Forbidden: device belongs to another showroom' });
     }
 
+    // ADMS push terminals initiate connections to /iclock/cdata and do not accept inbound TCP 4370 pulls.
+    if (String(device.protocol || '').toUpperCase() === 'ADMS_PUSH') {
+      const cmdId = queueDeviceCommand(device.id, 'CHECK');
+      return res.status(200).json({
+        success: true,
+        status: 'QUEUED',
+        message: `${device.name} uses ADMS Push — queued log check (${cmdId ?? 'CHECK'}) for its next heartbeat.`,
+        requestId,
+        result: {
+          deviceId: device.id,
+          serialNumber: device.serialNumber,
+          deviceName: device.name,
+          locationCode: device.locationCode,
+          recordsPulled: 0,
+          recordsInserted: 0,
+          recordsSkipped: 0,
+          recordsRejected: 0,
+          status: 'QUEUED',
+          durationMs: Date.now() - started,
+        },
+      });
+    }
+
     const result = await syncSingleDevice(device.id, 'MANUAL_USER');
 
     // SUCCESS here means the ZK session was established and the log was read;
@@ -1163,6 +1188,45 @@ router.post('/:id/sync', authorize('EDIT'), async (req: AuthRequest, res) => {
         requestId,
         result,
       });
+    }
+
+    // If direct TCP pull timed out / was unreachable (e.g. cloud server -> LAN IP),
+    // fall back to an active ESSL SQL Server sync profile for this showroom if configured.
+    if (
+      result.failureCode === 'CONNECT_TIMEOUT' ||
+      result.failureCode === 'NETWORK_UNREACHABLE' ||
+      result.failureCode === 'UNREACHABLE'
+    ) {
+      const sqlConnections = await EsslSqlServerService.listConnections().catch(() => []);
+      const matchingConn =
+        sqlConnections.find(
+          (c) => c.isActive && c.locationCode && device.locationCode && c.locationCode.toUpperCase() === device.locationCode.toUpperCase()
+        ) || sqlConnections.find((c) => c.isActive && !c.locationCode);
+
+      if (matchingConn) {
+        const sqlRes = await EsslSqlServerService.syncConnection(matchingConn.id, 'MANUAL', req.user?.id);
+        if (sqlRes.ok) {
+          return res.status(200).json({
+            success: true,
+            status: 'SUCCESS',
+            via: 'ESSL_SQL_SERVER',
+            message: `Synced ${device.name} via ESSL SQL Server (${matchingConn.name}): ${sqlRes.imported} imported, ${sqlRes.duplicate} already stored.`,
+            requestId,
+            result: {
+              deviceId: device.id,
+              serialNumber: device.serialNumber,
+              deviceName: device.name,
+              locationCode: device.locationCode,
+              recordsPulled: sqlRes.scanned,
+              recordsInserted: sqlRes.imported,
+              recordsSkipped: sqlRes.duplicate,
+              recordsRejected: sqlRes.failed,
+              status: 'SUCCESS',
+              durationMs: Date.now() - started,
+            },
+          });
+        }
+      }
     }
 
     return sendDeviceFailure(res, req, {

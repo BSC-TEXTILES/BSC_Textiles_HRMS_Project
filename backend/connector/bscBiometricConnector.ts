@@ -22,8 +22,13 @@ import * as path from 'node:path';
 import dotenv from 'dotenv';
 import sql from 'mssql';
 import { ZkProtocolClient } from '../src/services/zkProtocolAdapter.js';
-import { wallTimeToInstant, formatWallString } from '../src/services/biometric/timeCodec.js';
-import { parseSqlServerTarget, sanitizeSqlIdentifier } from '../src/services/esslSqlServerService.js';
+import { wallTimeToInstant, formatWallString, toSafePunchInstant } from '../src/services/biometric/timeCodec.js';
+import {
+  parseSqlServerTarget,
+  sanitizeSqlIdentifier,
+  instantToSqlServerWallDate,
+  sqlServerValueToWallString,
+} from '../src/services/esslSqlServerService.js';
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 dotenv.config({ path: path.resolve(process.cwd(), '..', '.env') });
@@ -313,7 +318,7 @@ async function pollLocalSqlServer(): Promise<void> {
     const safeDevCol = sanitizeSqlIdentifier(process.env.ESSL_SQL_DEVICE_COL || 'DeviceId', 'devCol');
 
     const req = mssqlPool.request();
-    req.input('since', sql.DateTime, new Date(sqlWatermark.getTime() - 5000));
+    req.input('since', sql.DateTime, instantToSqlServerWallDate(new Date(sqlWatermark.getTime() - 5000), 'Asia/Kolkata'));
     const res = await req.query(
       `SELECT TOP (1000) ${safeEmpCol} AS enrollmentNumber, ${safeTimeCol} AS punchTime, ${safeDevCol} AS deviceSerial
        FROM ${safeTable} WHERE ${safeTimeCol} >= @since ORDER BY ${safeTimeCol} ASC`
@@ -324,14 +329,18 @@ async function pollLocalSqlServer(): Promise<void> {
       const queue = loadQueue();
       const defaultSn = devices[0]?.serialNumber || process.env.BIOMETRIC_DEV1_SERIAL || 'ESSL-SQL-01';
       for (const r of rows) {
-        const pt = r.punchTime instanceof Date ? r.punchTime : new Date(r.punchTime);
-        if (!Number.isNaN(pt.getTime()) && pt > sqlWatermark) sqlWatermark = pt;
+        const wallStr = sqlServerValueToWallString(r.punchTime);
+        if (!wallStr) continue;
+        const parsed = toSafePunchInstant(wallStr, { timeZone: 'Asia/Kolkata' });
+        if (parsed.ok && parsed.instant && parsed.instant > sqlWatermark) {
+          sqlWatermark = parsed.instant;
+        }
         queue.push({
           serialNumber: String(r.deviceSerial || defaultSn).trim(),
           enrollmentNumber: String(r.enrollmentNumber || '').trim(),
-          punchTime: formatWallString(pt, 'Asia/Kolkata', false),
+          punchTime: wallStr,
           punchState: null,
-          verifyMode: 1,
+          verifyMode: null,
           workCode: null,
           matchValue: null,
           queuedAt: new Date().toISOString(),

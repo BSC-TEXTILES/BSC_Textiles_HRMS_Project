@@ -550,7 +550,7 @@ export function BulkImportModal({ isOpen, onClose, onSuccess }: BulkImportModalP
                       </span>
                     </h3>
                     <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5">
-                      Download pre-formatted templates with exact 49 columns, full header labels, text-formatted phone numbers (no scientific notation), and active Karnataka Hubs (BEL, DAV, SHI).
+                      Download pre-formatted templates with exact 57 columns, full header labels, text-formatted phone numbers (no scientific notation), and active Karnataka Hubs (BEL, DAV, SHI).
                     </p>
                   </div>
                 </div>
@@ -1433,7 +1433,7 @@ export function BulkImportModal({ isOpen, onClose, onSuccess }: BulkImportModalP
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
-                    49 Supported CSV Columns (Live Contract)
+                    57 Supported CSV Columns (Live Contract)
                   </h3>
                   <p className="text-xs text-slate-500">
                     Every supported field maps directly to the active employee schema and database columns

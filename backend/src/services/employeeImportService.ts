@@ -21,6 +21,8 @@
 import crypto from 'node:crypto';
 import ExcelJS from 'exceljs';
 import { prisma, pool } from '../db.js';
+import { dbIsMysql, getTableColumns } from '../nativeDb.js';
+import { socketIO } from '../socket.js';
 import { shardManager } from '../core/sharding/ShardConnectionManager.js';
 import { DatabaseBackupService } from './databaseBackupService.js';
 import {
@@ -66,6 +68,7 @@ export const IMPORT_COLUMNS: ImportColumn[] = [
   { key: 'middle_name', label: 'Middle Name', group: 'identification', presence: 'optional', dbColumn: 'employee.middleName', description: 'Middle name, if any.', example: 'Raghavendra' },
   { key: 'last_name', label: 'Last Name', group: 'identification', presence: 'new', dbColumn: 'employee.lastName', description: 'Family name. Required for new employees.', example: 'Naik' },
   { key: 'full_name', label: 'Full Name', group: 'identification', presence: 'optional', dbColumn: 'employee.fullName', description: 'Display name. Derived from first + middle + last when blank.', example: 'Anitha Raghavendra Naik' },
+  { key: 'father_name', label: 'Father / Husband Name', group: 'identification', presence: 'optional', dbColumn: 'employee.fatherName', description: "Father's or husband's name, as recorded in statutory documents.", example: 'Raghavendra Naik' },
   { key: 'designation', label: 'Designation', group: 'identification', presence: 'optional', dbColumn: 'employee.designation', description: 'Job title.', example: 'Sales Executive' },
   { key: 'role', label: 'Role', group: 'identification', presence: 'optional', dbColumn: 'employee.role', description: 'HRMS role. One of: SUPER_ADMIN, ADMIN, HR_MANAGER, HR_EXECUTIVE, PAYROLL_MANAGER, LOCATION_MANAGER, FLOOR_MANAGER, DEPARTMENT_MANAGER, TEAM_LEAD, SALES_EMPLOYEE, TEA_BREAK_MANAGER, T_SHOP_OWNER, HR_AUDITOR, EMPLOYEE.', example: 'SALES_EMPLOYEE' },
   { key: 'employment_type', label: 'Employment Type', group: 'identification', presence: 'optional', dbColumn: 'employee.employmentType', description: 'FULL_TIME, PART_TIME, CONTRACT, PROBATION or INTERN.', example: 'FULL_TIME' },
@@ -82,6 +85,7 @@ export const IMPORT_COLUMNS: ImportColumn[] = [
   { key: 'city', label: 'City', group: 'contact', presence: 'optional', dbColumn: 'employee.city', description: 'City of residence.', example: 'Belagavi' },
   { key: 'state', label: 'State', group: 'contact', presence: 'optional', dbColumn: 'employee.state', description: 'State of residence.', example: 'Karnataka' },
   { key: 'pincode', label: 'Pincode', group: 'contact', presence: 'optional', dbColumn: 'employee.pincode', description: '6-digit postal code.', example: '590006' },
+  { key: 'district', label: 'District', group: 'contact', presence: 'optional', dbColumn: 'employee.district', description: 'District of residence.', example: 'Belagavi' },
 
   // ── Store and work allocation ──────────────────────────────────────────────
   { key: 'location_code', label: 'Location Code', group: 'work_allocation', presence: 'new', dbColumn: 'employee.locationId ← location.code', description: 'Store / hub code: BEL, DAV, SHI or HUB. Required. Must be a location you are authorised for.', example: 'BEL' },
@@ -95,15 +99,21 @@ export const IMPORT_COLUMNS: ImportColumn[] = [
   { key: 'joining_date', label: 'Joining Date', group: 'work_allocation', presence: 'new', dbColumn: 'employee.joiningDate', description: 'Date of joining (YYYY-MM-DD or DD/MM/YYYY). Required for new employees.', example: '2026-01-15' },
   { key: 'confirmation_date', label: 'Confirmation Date', group: 'work_allocation', presence: 'optional', dbColumn: 'employee.confirmationDate', description: 'Date of confirmation after probation.', example: '2026-07-15' },
   { key: 'employee_category', label: 'Employee Category', group: 'work_allocation', presence: 'optional', dbColumn: 'employee.employeeCategory', description: 'STAFF, WORKER, MANAGEMENT or CONTRACT.', example: 'STAFF' },
+  { key: 'company', label: 'Company', group: 'work_allocation', presence: 'optional', dbColumn: 'employee.company', description: 'Employing company / legal entity.', example: 'BSC Textiles' },
+  { key: 'team', label: 'Team', group: 'work_allocation', presence: 'optional', dbColumn: 'employee.team', description: 'Team or working group within the department.', example: 'Silk Counter A' },
+  { key: 'resignation_date', label: 'Resignation Date', group: 'work_allocation', presence: 'optional', dbColumn: 'employee.resignationDate', description: 'Date the resignation was submitted.', example: '' },
+  { key: 'last_working_date', label: 'Last Working Date', group: 'work_allocation', presence: 'optional', dbColumn: 'employee.exitDate', description: 'Final working day. Does not delete the employee; attendance and payroll history are kept.', example: '' },
 
   // ── HR and payroll references ──────────────────────────────────────────────
   { key: 'date_of_birth', label: 'Date of Birth', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.dateOfBirth', description: 'Date of birth (YYYY-MM-DD).', example: '1996-04-12' },
   { key: 'gender', label: 'Gender', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.gender', description: 'MALE, FEMALE or OTHER (M/F/O also accepted).', example: 'FEMALE' },
   { key: 'payroll_employee_code', label: 'Payroll Employee Code', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.payrollEmployeeCode', description: 'Code used by the payroll provider, if different from the Employee ID.', example: 'PAY-0036' },
   { key: 'pf_applicable', label: 'PF Applicable', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.pfApplicable', description: 'TRUE/FALSE (YES/NO or 1/0 also accepted).', example: 'TRUE' },
+  { key: 'pf_number', label: 'PF Number', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.pfNo', description: 'Provident Fund member number.', example: 'KN/BGM/0012345/000/0001234' },
   { key: 'uan_number', label: 'UAN Number', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.uanNo', description: 'Universal Account Number.', example: '101234567890' },
   { key: 'esi_applicable', label: 'ESI Applicable', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.esiApplicable', description: 'TRUE/FALSE (YES/NO or 1/0 also accepted).', example: 'FALSE' },
   { key: 'esi_number', label: 'ESI Number', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.esiNo', description: 'ESI registration number.', example: '3109284719' },
+  { key: 'bank_name', label: 'Bank Name', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.bankName', description: 'Salary bank name.', example: 'State Bank of India' },
   { key: 'bank_account_reference', label: 'Bank Account Reference', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.bankAccount', description: 'Bank account reference. Masked in exports for unauthorised users.', example: 'XXXX4819', sensitive: true },
   { key: 'ifsc_code', label: 'IFSC Code', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.bankIfsc', description: 'Bank branch IFSC.', example: 'SBIN0001248' },
   { key: 'pan_number', label: 'PAN Number', group: 'hr_payroll', presence: 'optional', dbColumn: 'employee.panNumber', description: 'PAN. Masked in exports for unauthorised users.', example: 'ABZPP4912K', sensitive: true },
@@ -909,13 +919,26 @@ async function locationLegend(): Promise<string> {
 // Reference & existing-employee loading
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * SELECT the wanted columns of a reference table, substituting NULL for any the
+ * table does not have (the local SQLite schema is a subset of MySQL's: `shift`
+ * there has no `code`/`status`). A missing table yields no rows, not a failure.
+ */
+async function selectAvailable(table: string, wanted: string[], filter?: { column: string; sql: string }): Promise<any[]> {
+  const cols = await getTableColumns(table, pool);
+  if (!cols.size) return [];
+  const list = wanted.map((c) => (cols.has(c) ? `\`${c}\`` : `NULL AS \`${c}\``)).join(', ');
+  const where = filter && cols.has(filter.column) ? ` WHERE ${filter.sql}` : '';
+  return ((await prisma.$queryRaw(`SELECT ${list} FROM \`${table}\`${where}`)) as any[]) || [];
+}
+
 export async function loadReferenceData(): Promise<ReferenceData> {
   const [locations, departments, floors, sections, shifts]: any[][] = await Promise.all([
-    prisma.$queryRaw(`SELECT id, code, name FROM location WHERE status <> 'ARCHIVED'`),
-    prisma.$queryRaw(`SELECT id, code, name, locationId FROM department`),
-    prisma.$queryRaw(`SELECT id, name, floorNumber, locationId FROM floor`),
-    prisma.$queryRaw(`SELECT id, code, name, locationId FROM section`),
-    prisma.$queryRaw(`SELECT id, code, name, locationId, status FROM shift`),
+    selectAvailable('location', ['id', 'code', 'name'], { column: 'status', sql: `status <> 'ARCHIVED'` }),
+    selectAvailable('department', ['id', 'code', 'name', 'locationId']),
+    selectAvailable('floor', ['id', 'name', 'floorNumber', 'locationId']),
+    selectAvailable('section', ['id', 'code', 'name', 'locationId']),
+    selectAvailable('shift', ['id', 'code', 'name', 'locationId', 'status']),
   ]);
   return {
     locations: locations || [],
@@ -1002,6 +1025,8 @@ export interface PreviewOptions {
   mode: ImportMode;
   fileName: string;
   actor: ImportActor;
+  /** Accept single-word names (common in India) — the whole name becomes first_name. */
+  allowSingleName?: boolean;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -1159,6 +1184,14 @@ export async function validateAndPreview(csvText: string, options: PreviewOption
       photoRef: get(raw, 'employee_photo_reference'),
       docStatus: get(raw, 'employee_document_status'),
       remarks: get(raw, 'remarks'),
+      fatherName: get(raw, 'father_name'),
+      district: get(raw, 'district'),
+      company: get(raw, 'company'),
+      team: get(raw, 'team'),
+      resignationDate: get(raw, 'resignation_date'),
+      lastWorkingDate: get(raw, 'last_working_date'),
+      pfNumber: get(raw, 'pf_number'),
+      bankName: get(raw, 'bank_name'),
     };
 
     // -- Spreadsheet-formula guard (values stay literal, HR is warned) --------
@@ -1353,6 +1386,17 @@ export async function validateAndPreview(csvText: string, options: PreviewOption
     if (v.confirmationDate && !confirmationDate) {
       errors.push(`confirmation_date "${v.confirmationDate}" is not a valid date`);
     }
+    const resignationDate = parseDateValue(v.resignationDate);
+    if (v.resignationDate && !resignationDate) {
+      errors.push(`resignation_date "${v.resignationDate}" is not a valid date (use YYYY-MM-DD or DD/MM/YYYY)`);
+    }
+    const lastWorkingDate = parseDateValue(v.lastWorkingDate);
+    if (v.lastWorkingDate && !lastWorkingDate) {
+      errors.push(`last_working_date "${v.lastWorkingDate}" is not a valid date (use YYYY-MM-DD or DD/MM/YYYY)`);
+    }
+    if (joiningDate && lastWorkingDate && lastWorkingDate.getTime() < joiningDate.getTime()) {
+      errors.push('last_working_date cannot be earlier than joining_date');
+    }
 
     // -- Matching -------------------------------------------------------------
     let match: ExistingEmployee | null = null;
@@ -1449,7 +1493,7 @@ export async function validateAndPreview(csvText: string, options: PreviewOption
         if (!v.firstName) {
           errors.push('first_name is required to create a new employee');
         }
-        if (!v.lastName) {
+        if (!v.lastName && !(options.allowSingleName && v.firstName)) {
           errors.push('last_name is required to create a new employee');
         }
         if (!joiningDate) {
@@ -1498,7 +1542,7 @@ export async function validateAndPreview(csvText: string, options: PreviewOption
     (row as any)._flags = { invalidReference, idProblem, inFileDuplicate };
     (row as any)._payload = {
       v, location, departmentId, floorId, sectionId, shiftId, role, status,
-      joiningDate, dob, confirmationDate, phone, email, match, matchReason,
+      joiningDate, dob, confirmationDate, resignationDate, lastWorkingDate, phone, email, match, matchReason,
       gender: v.gender ? normalizeGender(v.gender) : null,
       pfApplicable: v.pfApplicable ? boolish(v.pfApplicable) : null,
       esiApplicable: v.esiApplicable ? boolish(v.esiApplicable) : null,
@@ -1587,8 +1631,8 @@ function summarise(rows: PreviewRow[]): ImportSummary {
 /** Fields an HR bulk import may never rewrite without dedicated authorisation. */
 const ROLE_PROTECTED_FIELDS = new Set(['role']);
 /** Statutory / KYC / biometric identity fields � HR or elevated roles only. */
-const SENSITIVE_FIELDS = new Set([
-  'payrollEmployeeCode', 'pfApplicable', 'uanNo', 'esiApplicable', 'esiNo',
+export const SENSITIVE_FIELDS = new Set([
+  'payrollEmployeeCode', 'pfApplicable', 'uanNo', 'esiApplicable', 'esiNo', 'pfNo', 'bankName',
   'bankAccount', 'bankIfsc', 'panNumber', 'aadhaarVerificationStatus', 'biometricDeviceEmployeeId',
 ]);
 const SIGNIFICANT_FIELDS = new Set([
@@ -1598,6 +1642,12 @@ const SIGNIFICANT_FIELDS = new Set([
 function displayValue(value: any): string {
   if (value === null || value === undefined) return '';
   if (value instanceof Date) return isoDate(value);
+  // SQLite returns DATETIME columns as the ISO string that was written
+  // (Date.toISOString()); compare them as dates, exactly like MySQL Date objects.
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?$/.test(value)) {
+    const d = new Date(value.includes('T') ? value : value.replace(' ', 'T'));
+    if (!Number.isNaN(d.getTime())) return isoDate(d);
+  }
   return String(value);
 }
 
@@ -1655,6 +1705,12 @@ function buildUpdateChanges(row: PreviewRow, payload: any, actor: ImportActor): 
   add('photoReference', v.photoRef);
   add('documentStatus', v.docStatus ? v.docStatus.toUpperCase() : '');
   add('remarks', v.remarks);
+  add('fatherName', v.fatherName);
+  add('district', v.district);
+  add('company', v.company);
+  add('team', v.team);
+  add('resignationDate', payload.resignationDate);
+  add('exitDate', payload.lastWorkingDate);
   if (payload.attendanceEligible !== null) add('attendanceEligible', payload.attendanceEligible ? 1 : 0);
 
   // -- Work allocation -------------------------------------------------------
@@ -1699,6 +1755,8 @@ function buildUpdateChanges(row: PreviewRow, payload: any, actor: ImportActor): 
     ['uanNo', v.uan],
     ['esiApplicable', payload.esiApplicable === null ? '' : payload.esiApplicable ? 1 : 0],
     ['esiNo', v.esiNumber],
+    ['pfNo', v.pfNumber],
+    ['bankName', v.bankName],
     ['bankAccount', v.bankAccount],
     ['bankIfsc', v.ifsc.toUpperCase()],
     ['panNumber', v.pan.toUpperCase()],
@@ -1905,6 +1963,14 @@ export async function executeImport(preview: PreviewResult, actor: ImportActor):
               remarks: v.remarks || null,
               legacyEmployeeCode: v.employeeCode || null,
               importBatchId: preview.batchRef,
+              fatherName: v.fatherName || null,
+              district: v.district || null,
+              company: v.company || null,
+              team: v.team || null,
+              resignationDate: payload.resignationDate || null,
+              exitDate: payload.lastWorkingDate || null,
+              pfNo: v.pfNumber || null,
+              bankName: v.bankName || null,
             },
           });
 
@@ -2025,8 +2091,8 @@ export async function executeImport(preview: PreviewResult, actor: ImportActor):
     throw Object.assign(new Error(result.failureDetails), { executeResult: result, status: 400 });
   }
 
-  // Execute shard synchronization
-  try {
+  // Execute shard synchronization (regional shards are MySQL-only; skip on SQLite/Postgres)
+  if (dbIsMysql && shardSyncTasks.length) try {
     await shardManager.initialize();
     for (const syncTask of shardSyncTasks) {
       await syncTask();
@@ -2045,6 +2111,16 @@ export async function executeImport(preview: PreviewResult, actor: ImportActor):
 
   result.durationMs = Date.now() - started;
   await persistBatch(preview, actor, result);
+  try {
+    socketIO.emit('employees:synced', {
+      source: preview.mode === 'replace_roster' ? 'EXCEL_REPLACE' : 'EXCEL_IMPORT',
+      batchRef: result.batchRef,
+      created: result.created,
+      updated: result.updated,
+      assignedIds: result.assignedIds,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch {}
   return result;
 }
 
@@ -2052,7 +2128,7 @@ function coerceForColumn(field: string, value: string): any {
   if (['attendanceEligible', 'pfApplicable', 'esiApplicable'].includes(field)) {
     return value === '1' || value.toLowerCase() === 'true';
   }
-  if (['dateOfBirth', 'joiningDate', 'confirmationDate'].includes(field)) {
+  if (['dateOfBirth', 'joiningDate', 'confirmationDate', 'resignationDate', 'exitDate'].includes(field)) {
     return parseDateValue(value) || value;
   }
   return value;
@@ -2082,38 +2158,49 @@ async function persistBatch(preview: PreviewResult, actor: ImportActor, result: 
       warnings: r.warnings,
     }));
 
-    await prisma.$executeRaw(
-      `INSERT INTO employee_import_batch
-         (id, batch_ref, file_name, file_hash, mode, status, total_rows, created_rows, updated_rows,
-          failed_rows, skipped_rows, location_scope, imported_by, imported_by_name, id_format_used,
-          rows_json, error_report, failure_details, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(3), NOW(3))
-       ON DUPLICATE KEY UPDATE status = VALUES(status), created_rows = VALUES(created_rows),
-         updated_rows = VALUES(updated_rows), failed_rows = VALUES(failed_rows),
-         skipped_rows = VALUES(skipped_rows), rows_json = VALUES(rows_json),
-         error_report = VALUES(error_report), failure_details = VALUES(failure_details),
-         updated_at = NOW(3)`,
+    // Portable upsert (MySQL and SQLite): update the batch if it exists, else insert it.
+    const now = new Date();
+    const updated = await prisma.$executeRaw(
+      `UPDATE employee_import_batch
+          SET status = ?, created_rows = ?, updated_rows = ?, failed_rows = ?, skipped_rows = ?,
+              rows_json = ?, error_report = ?, failure_details = ?, updated_at = ?
+        WHERE batch_ref = ?`,
       [
-        crypto.randomUUID(),
-        preview.batchRef,
-        preview.fileName.slice(0, 255),
-        preview.fileHash,
-        preview.mode,
-        result.status,
-        result.totalRows,
-        result.created,
-        result.updated,
-        result.failed,
-        result.skipped,
-        actor.locationId || 'ALL',
-        actor.userId,
-        actor.userName,
-        result.idFormatUsed,
-        JSON.stringify(rowsJson),
-        errorReport,
-        result.failureDetails,
+        result.status, result.created, result.updated, result.failed, result.skipped,
+        JSON.stringify(rowsJson), errorReport, result.failureDetails, now, preview.batchRef,
       ]
     );
+    if (!updated) {
+      await prisma.$executeRaw(
+        `INSERT INTO employee_import_batch
+           (id, batch_ref, file_name, file_hash, mode, status, total_rows, created_rows, updated_rows,
+            failed_rows, skipped_rows, location_scope, imported_by, imported_by_name, id_format_used,
+            rows_json, error_report, failure_details, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          crypto.randomUUID(),
+          preview.batchRef,
+          preview.fileName.slice(0, 255),
+          preview.fileHash,
+          preview.mode,
+          result.status,
+          result.totalRows,
+          result.created,
+          result.updated,
+          result.failed,
+          result.skipped,
+          actor.locationId || 'ALL',
+          actor.userId,
+          actor.userName,
+          result.idFormatUsed,
+          JSON.stringify(rowsJson),
+          errorReport,
+          result.failureDetails,
+          now,
+          now,
+        ]
+      );
+    }
   } catch (err: any) {
     console.warn('[employeeImport] Could not persist import history:', err?.message);
   }
@@ -2522,6 +2609,14 @@ export async function buildEmployeeExportCsv(options: ExportOptions): Promise<{ 
       employee_photo_reference: e.photoReference || '',
       employee_document_status: e.documentStatus || '',
       remarks: e.remarks || '',
+      father_name: e.fatherName || '',
+      district: e.district || '',
+      company: e.company || '',
+      team: e.team || '',
+      resignation_date: isoDate(e.resignationDate),
+      last_working_date: isoDate(e.exitDate),
+      pf_number: e.pfNo || '',
+      bank_name: e.bankName || '',
     };
     return IMPORT_COLUMNS.map((c) => values[c.key] ?? '');
   });

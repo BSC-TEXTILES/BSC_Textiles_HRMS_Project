@@ -39,6 +39,7 @@ import myDeskRouter from '../../routes/myDesk.js';
 import localDatabaseRoutes from '../../routes/localDatabase.js';
 import analysisRoutes from '../../routes/analysis.js';
 import employeeImportRoutes, { employeeExportRouter } from '../../routes/employeeImport.js';
+import excelSyncRoutes from '../../routes/excelSync.js';
 import searchRoutes from '../../routes/search.js';
 import shardsRouter from '../../routes/shards.js';
 import organizationRoutes from '../../routes/organization.js';
@@ -73,6 +74,7 @@ apiV1Router.use('/employees/documents', employeeDocumentRoutes);
 apiV1Router.use('/employee-documents', employeeDocumentRoutes);
 // Bulk import + workforce export MUST be mounted before the generic
 // /employees router, otherwise /employees/:id would swallow them.
+apiV1Router.use('/excel-sync', excelSyncRoutes);
 apiV1Router.use('/employees/import', employeeImportRoutes);
 apiV1Router.use('/employees/export', employeeExportRouter);
 apiV1Router.use('/employees', employeeRoutes);
