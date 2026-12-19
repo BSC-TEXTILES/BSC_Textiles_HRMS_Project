@@ -149,6 +149,14 @@ async function pollDevice(device: DeviceConfig): Promise<void> {
   if (!runtime) return;
   if (Date.now() < runtime.nextAllowedPollAt) return;
 
+  // Terminals fed by the eSSL Windows sync service (eTimeTrackLite SQL Server)
+  // are never contacted directly: the HRMS has no route to them, and their
+  // punches already arrive through /api/essl-agent.
+  if (device.protocol === 'HTTP_CONNECTOR') {
+    runtime.nextAllowedPollAt = Date.now() + 5 * 60_000;
+    return;
+  }
+
   // In cloud_push mode, direct TCP socket polling to private LAN IPs is bypassed
   if (!deviceIntegrationConfig.shouldPollDevice(device.ipAddress)) {
     runtime.nextAllowedPollAt = Date.now() + 60_000;

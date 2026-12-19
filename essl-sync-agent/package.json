@@ -1,0 +1,24 @@
+{
+  "name": "bsc-hrms-essl-sync-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "BSC HRMS Biometric Sync — Windows service that reads eSSL eTimeTrackLite attendance from Microsoft SQL Server and pushes it to the HRMS over HTTPS.",
+  "license": "UNLICENSED",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx tests/runAll.ts",
+    "build": "node scripts/build.mjs",
+    "build:installer": "node scripts/build.mjs --installer"
+  },
+  "dependencies": {
+    "mssql": "^12.8.9"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

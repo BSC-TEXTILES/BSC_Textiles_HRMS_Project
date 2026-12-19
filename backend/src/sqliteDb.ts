@@ -168,12 +168,200 @@ class SqliteEngine {
         ['mustChangePassword', 'INTEGER NOT NULL DEFAULT 0'],
         ['passwordExpiresAt', 'TEXT'],
         ['accessStatus', "TEXT NOT NULL DEFAULT 'ACTIVE'"],
+        ['status', "TEXT NOT NULL DEFAULT 'ACTIVE'"],
       ];
       for (const [col, def] of missingUserCols) {
         if (!userCols.includes(col)) {
           this.db!.exec(`ALTER TABLE "user" ADD COLUMN "${col}" ${def}`);
         }
       }
+      // Ensure `employee` has `firstName` and `lastName` columns for search parity
+      const empCols = (this.db!.prepare('PRAGMA table_info("employee")').all() as Array<{ name: string }>).map((c) => c.name);
+      if (empCols.length > 0) {
+        if (!empCols.includes('firstName')) this.db!.exec(`ALTER TABLE "employee" ADD COLUMN "firstName" TEXT`);
+        if (!empCols.includes('lastName')) this.db!.exec(`ALTER TABLE "employee" ADD COLUMN "lastName" TEXT`);
+      }
+      // Ensure `jwt_signing_key` has modern schema (status, activatedAt, publicKeyPem, privateKeyPem)
+      const jwtCols = (this.db!.prepare('PRAGMA table_info("jwt_signing_key")').all() as Array<{ name: string }>).map((c) => c.name);
+      if (jwtCols.length > 0 && jwtCols.includes('privateKey')) {
+        this.db!.exec(`
+          CREATE TABLE IF NOT EXISTS jwt_signing_key_new (
+            kid TEXT PRIMARY KEY,
+            algorithm TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            activatedAt TEXT,
+            privateKeyPem TEXT NOT NULL,
+            publicKeyPem TEXT NOT NULL,
+            isActive INTEGER NOT NULL DEFAULT 1,
+            expiresAt TEXT,
+            createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+          );
+          INSERT OR IGNORE INTO jwt_signing_key_new (kid, algorithm, status, activatedAt, privateKeyPem, publicKeyPem, isActive, expiresAt, createdAt)
+          SELECT kid, algorithm, 'active', createdAt, COALESCE(privateKeyPem, privateKey, ''), COALESCE(publicKeyPem, publicKey, ''), isActive, expiresAt, createdAt
+          FROM jwt_signing_key;
+          DROP TABLE jwt_signing_key;
+          ALTER TABLE jwt_signing_key_new RENAME TO jwt_signing_key;
+        `);
+      }
+      // Ensure `faceprofile`, `employeebreak`, `faceverification`, `observation`, `sellingpoint`, `employeesellingpoint` tables exist
+      this.db!.exec(`
+        CREATE TABLE IF NOT EXISTS faceprofile (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT NOT NULL,
+          descriptor TEXT,
+          photoUrl TEXT,
+          qualityScore REAL,
+          livenessScore REAL,
+          isActive INTEGER NOT NULL DEFAULT 1,
+          enrolledAt TEXT,
+          status TEXT DEFAULT 'ACTIVE',
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+          updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS employeebreak (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT NOT NULL,
+          breakDate TEXT,
+          startTime TEXT,
+          endTime TEXT,
+          durationSeconds INTEGER DEFAULT 0,
+          status TEXT DEFAULT 'COMPLETED',
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS faceverification (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT NOT NULL,
+          verifiedAt TEXT,
+          confidence REAL,
+          status TEXT DEFAULT 'VERIFIED',
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS observation (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT NOT NULL,
+          notes TEXT,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS biometric_devices (
+          id TEXT PRIMARY KEY,
+          serialNumber TEXT UNIQUE NOT NULL,
+          name TEXT NOT NULL,
+          model TEXT,
+          firmwareVersion TEXT,
+          ipAddress TEXT,
+          port INTEGER DEFAULT 4370,
+          commKey INTEGER DEFAULT 0,
+          timezone TEXT DEFAULT 'Asia/Kolkata',
+          locationId TEXT,
+          locationCode TEXT,
+          floorId TEXT,
+          sectionId TEXT,
+          status TEXT DEFAULT 'DISCONNECTED',
+          protocol TEXT DEFAULT 'TCP_SDK',
+          isActive INTEGER NOT NULL DEFAULT 1,
+          pollIntervalMs INTEGER DEFAULT 5000,
+          heartbeatTimeoutSeconds INTEGER DEFAULT 15,
+          realtimeEnabled INTEGER DEFAULT 1,
+          photoPushEnabled INTEGER DEFAULT 0,
+          lastConnectionAt TEXT,
+          lastHeartbeatAt TEXT,
+          lastSeenAt TEXT,
+          lastSyncAt TEXT,
+          consecutiveFailures INTEGER DEFAULT 0,
+          nextRetryAt TEXT,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+          updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS biometric_raw_punches (
+          id TEXT PRIMARY KEY,
+          deviceId TEXT,
+          serialNumber TEXT,
+          enrollmentNumber TEXT,
+          punchTime TEXT,
+          punchTimeUtc TEXT,
+          punchType TEXT,
+          verifyMode INTEGER,
+          rawVerifyType INTEGER,
+          syncStatus TEXT DEFAULT 'PROCESSED',
+          isProcessed INTEGER NOT NULL DEFAULT 1,
+          attendanceId TEXT,
+          receivedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS biometric_employee_mappings (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT NOT NULL,
+          enrollmentNumber TEXT NOT NULL,
+          showroomCode TEXT,
+          serialNumber TEXT,
+          status TEXT NOT NULL DEFAULT 'ACTIVE',
+          mappingSource TEXT,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+          updatedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS employee_weekly_off_config (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT UNIQUE NOT NULL,
+          primaryDay TEXT,
+          offType TEXT DEFAULT 'FIXED',
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+        CREATE TABLE IF NOT EXISTS sellingpoint (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          code TEXT,
+          locationId TEXT,
+          sectionId TEXT,
+          status INTEGER NOT NULL DEFAULT 1,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
+      const fpCols = (this.db!.prepare('PRAGMA table_info("faceprofile")').all() as Array<{ name: string }>).map((c) => c.name);
+      if (fpCols.length > 0) {
+        if (!fpCols.includes('isActive')) this.db!.exec(`ALTER TABLE "faceprofile" ADD COLUMN "isActive" INTEGER NOT NULL DEFAULT 1`);
+        if (!fpCols.includes('enrolledAt')) this.db!.exec(`ALTER TABLE "faceprofile" ADD COLUMN "enrolledAt" TEXT`);
+      }
+      const bdCols = (this.db!.prepare('PRAGMA table_info("biometric_devices")').all() as Array<{ name: string }>).map((c) => c.name);
+      if (bdCols.length > 0 && !bdCols.includes('lastSeenAt')) {
+        this.db!.exec(`ALTER TABLE "biometric_devices" ADD COLUMN "lastSeenAt" TEXT`);
+      }
+      const brpCols = (this.db!.prepare('PRAGMA table_info("biometric_raw_punches")').all() as Array<{ name: string }>).map((c) => c.name);
+      if (brpCols.length > 0 && !brpCols.includes('isProcessed')) {
+        this.db!.exec(`ALTER TABLE "biometric_raw_punches" ADD COLUMN "isProcessed" INTEGER NOT NULL DEFAULT 1`);
+      }
+      // Ensure `employeesellingpoint` table exists for employee directory joins
+      this.db!.exec(`
+        CREATE TABLE IF NOT EXISTS employeesellingpoint (
+          id TEXT PRIMARY KEY,
+          employeeId TEXT NOT NULL,
+          sellingPointId TEXT NOT NULL,
+          isPrimary INTEGER NOT NULL DEFAULT 0,
+          assignedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
+      // Ensure `revoked_token` and `notification` tables exist
+      this.db!.exec(`
+        CREATE TABLE IF NOT EXISTS revoked_token (
+          id TEXT PRIMARY KEY,
+          jti TEXT UNIQUE NOT NULL,
+          userId TEXT,
+          reason TEXT,
+          expiresAt TEXT,
+          revokedAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
+      this.db!.exec(`
+        CREATE TABLE IF NOT EXISTS notification (
+          id TEXT PRIMARY KEY,
+          userId TEXT NOT NULL,
+          title TEXT NOT NULL,
+          message TEXT,
+          type TEXT DEFAULT 'INFO',
+          entityType TEXT,
+          entityId TEXT,
+          isRead INTEGER NOT NULL DEFAULT 0,
+          createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+      `);
       // Ensure `ip_rules` table exists
       this.db!.exec(`
         CREATE TABLE IF NOT EXISTS ip_rules (
@@ -220,11 +408,6 @@ class SqliteEngine {
 
     // NOW(3) or NOW() -> datetime('now', 'localtime')
     s = s.replace(/\bNOW\(\d*\)/gi, "datetime('now', 'localtime')");
-
-    // SELECT ... FOR UPDATE / LOCK IN SHARE MODE: SQLite has no row locks (writes
-    // are serialised per database), so the clause is dropped rather than failing.
-    s = s.replace(/\s+FOR\s+UPDATE(\s+(NOWAIT|SKIP\s+LOCKED))?\s*$/i, '');
-    s = s.replace(/\s+LOCK\s+IN\s+SHARE\s+MODE\s*$/i, '');
 
     // CURDATE() -> date('now', 'localtime')
     s = s.replace(/\bCURDATE\(\)/gi, "date('now', 'localtime')");
@@ -394,7 +577,7 @@ class SqliteEngine {
     if (this.db) {
       try {
         this.db.close();
-      } catch {}
+      } catch { }
       this.db = null;
     }
   }

@@ -17,9 +17,9 @@
  */
 import { pool, dbIsSqlite, dbIsPostgres } from '../nativeDb.js';
 
-type ColType = 'id' | 'str' | 'str500' | 'code' | 'hash' | 'text' | 'mtext' | 'int' | 'bigint' | 'bool' | 'dt';
-type Column = [name: string, type: ColType, opts?: { notNull?: boolean; def?: string | number }];
-interface TableDef {
+export type ColType = 'id' | 'str' | 'str500' | 'code' | 'hash' | 'text' | 'mtext' | 'int' | 'bigint' | 'bool' | 'dt';
+export type Column = [name: string, type: ColType, opts?: { notNull?: boolean; def?: string | number }];
+export interface TableDef {
   name: string;
   columns: Column[];
   primaryKey: string;
@@ -264,7 +264,7 @@ export function mysqlCreateTable(t: TableDef): string {
   return `CREATE TABLE IF NOT EXISTS \`${t.name}\` (\n${lines.join(',\n')}\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
 }
 
-function sqliteStatements(t: TableDef): string[] {
+export function sqliteStatements(t: TableDef): string[] {
   const cols = t.columns.map(([name, type, opts]) => {
     const pk = name === t.primaryKey ? ' PRIMARY KEY' : '';
     const nn = opts?.notNull ? ' NOT NULL' : '';

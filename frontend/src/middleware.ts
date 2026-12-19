@@ -1,6 +1,6 @@
 import { withAuth } from 'next-auth/middleware';
 import { NextResponse } from 'next/server';
-import { getRoleHomePath, EXCEL_ROUTE_ROLES, EXCEL_EXPORT_ROLES, EXCEL_ADMIN_ROLES, EXCEL_HR_ROLES } from '@/lib/roles';
+import { getRoleHomePath, EXCEL_ROUTE_ROLES, EXCEL_EXPORT_ROLES, EXCEL_ADMIN_ROLES, EXCEL_HR_ROLES, ESSL_VIEW_ROLES, ESSL_MAP_ROLES } from '@/lib/roles';
 
 /**
  * Run on the Node.js runtime instead of the Edge runtime. Vercel Services
@@ -81,6 +81,16 @@ const ROUTE_RULES: Array<{ prefix: string; roles: string[]; except?: string[] }>
   {
     prefix: '/excel-management',
     roles: [...EXCEL_HR_ROLES],
+  },
+  {
+    // eSSL Biometric Integration: service controls and downloads are re-checked
+    // per action by the API (Super Admin / Admin only).
+    prefix: '/essl-integration/employee-mapping',
+    roles: [...ESSL_MAP_ROLES],
+  },
+  {
+    prefix: '/essl-integration',
+    roles: [...ESSL_VIEW_ROLES],
   },
 ];
 
@@ -212,5 +222,7 @@ export const config = {
     '/profile/:path*',
     '/excel-management',
     '/excel-management/:path*',
+    '/essl-integration',
+    '/essl-integration/:path*',
   ],
 };

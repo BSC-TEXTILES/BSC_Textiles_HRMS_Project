@@ -98,7 +98,7 @@ export async function ensureActiveKey(actorId?: string): Promise<LoadedKey> {
   const now = Date.now();
 
   if (cache.active && cache.active.algorithm === algorithm && now - cache.fetchedAt < CACHE_TTL_MS) {
-    const expired = cache.active.expiresAt && cache.active.expiresAt.getTime() < now;
+    const expired = cache.active.expiresAt && new Date(cache.active.expiresAt).getTime() < now;
     if (!expired) return cache.active;
   }
 

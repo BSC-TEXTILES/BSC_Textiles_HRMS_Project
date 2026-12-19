@@ -24,6 +24,11 @@ export interface IdentityCandidate {
   /** The device id this candidate is registered under, when known. */
   deviceUserId?: string | null;
   matchRule: 'EXACT_FULL' | 'SUFFIX_LAST6';
+  /**
+   * Priority for the exact rule (lower wins): 1 employee's biometric device id,
+   * 2 HRMS employee id, 3 verified mapping table. Optional for older callers.
+   */
+  tier?: 1 | 2 | 3;
 }
 
 export interface NormalizedDeviceId {
@@ -89,7 +94,25 @@ export function resolveEmployeeIdentity(
     return [...byId.values()];
   };
 
-  const exact = distinct(exactCandidates);
+  // Priority tiers for the exact rule: 1 = the employee's own biometric device
+  // id, 2 = the HRMS employee id, 3 = the verified mapping table. The first
+  // tier with any candidate decides; disagreement *within* a tier is still
+  // AMBIGUOUS. Candidates without a tier (older callers) form one tier, which
+  // keeps the previous behaviour for them.
+  const tiered = exactCandidates.some((c) => c.tier !== undefined);
+  let exactPool = exactCandidates;
+  if (tiered) {
+    const tiers = [...new Set(exactCandidates.map((c) => c.tier ?? 99))].sort((a, b) => a - b);
+    for (const t of tiers) {
+      const inTier = exactCandidates.filter((c) => (c.tier ?? 99) === t && c.employeeId);
+      if (inTier.length) {
+        exactPool = inTier;
+        break;
+      }
+    }
+  }
+
+  const exact = distinct(exactPool);
   if (exact.length === 1) {
     return { status: 'MAPPED', employeeId: exact[0].employeeId, candidates: exact, rule: 'EXACT_FULL', normalized };
   }

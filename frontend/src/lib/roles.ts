@@ -163,3 +163,15 @@ export const EXCEL_EXPORT_ROLES = [...EXCEL_HR_ROLES, 'PAYROLL_MANAGER'] as cons
 
 /** Synchronisation settings (only a Super Admin can change the mapping or confirm it). */
 export const EXCEL_ADMIN_ROLES = ['SUPER_ADMIN', 'ADMIN'] as const;
+
+/**
+ * eSSL Biometric Integration (`/essl-integration`). Kept identical to the
+ * role sets in backend/src/routes/esslIntegration.ts, which re-checks every request.
+ */
+export const ESSL_VIEW_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR', 'HR_MANAGER', 'HR_EXECUTIVE', 'HR_AUDITOR'] as const;
+
+/** Map and correct biometric ids. */
+export const ESSL_MAP_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR', 'HR_MANAGER', 'HR_EXECUTIVE'] as const;
+
+/** Register sync services, control them and download the installer. */
+export const ESSL_MANAGE_ROLES = ['SUPER_ADMIN', 'ADMIN'] as const;

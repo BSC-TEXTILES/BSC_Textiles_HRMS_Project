@@ -92,10 +92,16 @@ import { STANDARD_ZK_VERIFY_MODES, MethodFamily } from '../services/biometric/ve
 
 const router = Router();
 
-function getBiometricConnectorKey(): string {
+/**
+ * The shared edge-connector secret. Outside production an unset key falls back
+ * to a well-known development value; in production an unset key disables
+ * connector authentication entirely, because that public fallback string would
+ * otherwise grant Super Admin to anyone who sent it.
+ */
+function getBiometricConnectorKey(): string | null {
   const key = process.env.BIOMETRIC_CONNECTOR_KEY;
   if (!key || key.trim().length === 0) {
-    return 'bsc-dev-connector-key-not-for-production';
+    return process.env.NODE_ENV === 'production' ? null : 'bsc-dev-connector-key-not-for-production';
   }
   return key.trim();
 }
@@ -118,7 +124,7 @@ function checkDeviceLocationAccess(
 router.use((req: any, res, next) => {
   const headerKey = req.headers['x-connector-key'];
   const bearerKey = req.headers.authorization?.replace('Bearer ', '');
-  if ((headerKey && headerKey === CONNECTOR_KEY) || (bearerKey && bearerKey === CONNECTOR_KEY)) {
+  if (CONNECTOR_KEY && ((headerKey && headerKey === CONNECTOR_KEY) || (bearerKey && bearerKey === CONNECTOR_KEY))) {
     req.user = {
       id: 'connector-svc',
       email: 'connector@bsctextiles.internal',

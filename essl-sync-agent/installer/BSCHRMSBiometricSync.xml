@@ -1,0 +1,32 @@
+<!--
+  WinSW v2 service definition for BSC HRMS Biometric Sync.
+  - Runs as NT AUTHORITY\LocalService (least privilege; no password stored).
+  - Starts automatically (delayed) after every Windows restart.
+  - Restarts the process after a failure: 10 s, 30 s, then 60 s; counter resets after 1 hour.
+  - A RESTART command from the HRMS exits with code 75, which this policy restarts.
+-->
+<service>
+  <id>BSCHRMSBiometricSync</id>
+  <name>BSC HRMS Biometric Sync</name>
+  <description>Reads eSSL biometric attendance from Microsoft SQL Server and synchronises it to the BSC HRMS over HTTPS.</description>
+  <executable>%BASE%\bsc-essl-sync.exe</executable>
+  <arguments>run</arguments>
+  <workingdirectory>%BASE%</workingdirectory>
+  <startmode>Automatic</startmode>
+  <delayedAutoStart>true</delayedAutoStart>
+  <serviceaccount>
+    <domain>NT AUTHORITY</domain>
+    <user>LocalService</user>
+  </serviceaccount>
+  <onfailure action="restart" delay="10 sec"/>
+  <onfailure action="restart" delay="30 sec"/>
+  <onfailure action="restart" delay="60 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <stoptimeout>35 sec</stoptimeout>
+  <logpath>%ProgramData%\BSC HRMS\Biometric Sync\logs</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>5</keepFiles>
+  </log>
+  <env name="BSC_SYNC_LOG_LEVEL" value="info"/>
+</service>

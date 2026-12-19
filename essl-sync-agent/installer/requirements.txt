@@ -1,0 +1,28 @@
+BSC HRMS Biometric Sync - before you install
+
+This program runs as a Windows service and copies attendance punches from the
+eSSL (eTimeTrackLite) Microsoft SQL Server database to the BSC HRMS website.
+It only reads from SQL Server; it never changes eSSL data.
+
+Requirements
+  - Windows 10 / Windows Server 2019 or newer, 64-bit. Run this setup as an administrator.
+  - Network access from this computer to the SQL Server used by eSSL
+    (TCP 1433 or the instance's port, and UDP 1434 if a named instance is
+    used without a fixed port).
+  - Outbound HTTPS (port 443) to the BSC HRMS website.
+  - A SQL Server login with read-only access to the eSSL database
+    (db_datareader is enough). Do not use "sa".
+  - A one-time enrollment code from:
+    HRMS > eSSL Biometric Integration > Service Management > Register sync service
+
+What this setup does not include
+  This setup does not contain Microsoft SQL Server or any other Microsoft
+  software, and it does not grant any Microsoft licence. SQL Server and eSSL
+  eTimeTrackLite must already be installed and licensed separately.
+
+Where things are stored
+  Program:        C:\Program Files\BSC HRMS\Biometric Sync
+  Configuration, encrypted credentials, queue and logs:
+                  C:\ProgramData\BSC HRMS\Biometric Sync
+  Passwords and the HRMS access token are encrypted with Windows DPAPI and
+  readable only by administrators and the service account (LocalService).

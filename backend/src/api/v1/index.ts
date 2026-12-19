@@ -52,6 +52,8 @@ import liveActivitiesRouter from '../../routes/liveActivities.js';
 import hiringRoutes from '../../routes/hiring.js';
 import hiringPublicRoutes from '../../routes/hiringPublic.js';
 import esslBiometricRoutes from '../../routes/esslBiometric.js';
+import esslAgentRoutes from '../../routes/esslAgent.js';
+import esslIntegrationRoutes from '../../routes/esslIntegration.js';
 
 export const apiV1Router = Router();
 
@@ -102,6 +104,9 @@ apiV1Router.use('/roles', roleRoutes);
 apiV1Router.use('/settings', settingRoutes);
 apiV1Router.use('/devices', deviceRoutes);
 apiV1Router.use('/essl-biometric', esslBiometricRoutes);
+// Windows eSSL sync service (agent token auth) and its admin console (user session).
+apiV1Router.use('/essl-agent', esslAgentRoutes);
+apiV1Router.use('/essl-integration', esslIntegrationRoutes);
 apiV1Router.use('/kyc', kycRoutes);
 apiV1Router.use('/exits', exitRoutes);
 apiV1Router.use('/leaves', leaveRoutes);

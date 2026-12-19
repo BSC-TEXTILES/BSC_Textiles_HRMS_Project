@@ -63,6 +63,13 @@ import {
   UserPlus,
   Bell,
   Lock,
+  Gauge,
+  Server,
+  Radio,
+  Link2,
+  ScrollText,
+  Power,
+  PackageCheck,
 } from 'lucide-react';
 import type { MyAccess } from '@/lib/rbac';
 import { canAction, canEditModule, canViewModule } from '@/lib/rbac';
@@ -76,6 +83,8 @@ import {
   EXCEL_HR_ROLES,
   EXCEL_EXPORT_ROLES,
   EXCEL_ADMIN_ROLES,
+  ESSL_VIEW_ROLES,
+  ESSL_MAP_ROLES,
   roleInGroup,
 } from '@/lib/roles';
 
@@ -88,6 +97,8 @@ const EXCEL_HR = [...EXCEL_HR_ROLES];
 const EXCEL_EXPORT = [...EXCEL_EXPORT_ROLES];
 const EXCEL_ADMIN = [...EXCEL_ADMIN_ROLES];
 const HIRING = [...HIRING_ROUTE_ROLES];
+const ESSL_VIEW = [...ESSL_VIEW_ROLES];
+const ESSL_MAP = [...ESSL_MAP_ROLES];
 
 export interface NavItem {
   title: string;
@@ -251,6 +262,25 @@ export const enterpriseNavigation: NavSectionConfig[] = [
         badge: 'Kiosk Mode',
         roles: WORKFORCE,
       },
+    ],
+  },
+  {
+    title: 'eSSL Biometric Integration',
+    theme: theme(
+      'text-sky-200',
+      'bg-sky-400',
+      'bg-[#092b69] text-white shadow-md border-l-[3.5px] border-sky-300',
+      'hover:text-white hover:bg-white/10',
+      'text-sky-300 group-hover:text-white'
+    ),
+    items: [
+      { title: 'Device Dashboard', href: '/essl-integration', icon: Gauge, roles: ESSL_VIEW },
+      { title: 'Device Configuration', href: '/essl-integration/configuration', icon: Server, roles: ESSL_VIEW },
+      { title: 'Live Attendance', href: '/essl-integration/live-attendance', icon: Radio, roles: ESSL_VIEW, badge: 'Live' },
+      { title: 'Employee Mapping', href: '/essl-integration/employee-mapping', icon: Link2, roles: ESSL_MAP },
+      { title: 'Synchronization Logs', href: '/essl-integration/sync-logs', icon: ScrollText, roles: ESSL_VIEW },
+      { title: 'Service Management', href: '/essl-integration/service', icon: Power, roles: ESSL_VIEW },
+      { title: 'Device Installer', href: '/essl-integration/installer', icon: PackageCheck, roles: ESSL_VIEW },
       {
         title: 'ESSL Biometric & SQL Hub',
         href: '/attendance/essl-biometric',

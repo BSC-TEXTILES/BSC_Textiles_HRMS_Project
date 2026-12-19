@@ -143,7 +143,10 @@ async function main() {
   process.env.EMPLOYEE_PHOTO_DIR = path.join(tmp, 'photos');
   // The importer and photo sync also write per-employee folders under <cwd>/uploads;
   // run from the temp directory so the test never touches the real uploads folder.
-  const childScript = path.resolve('src/tests/excelSyncWorkerChild.ts');
+  const repoRoot = process.cwd();
+  const childScript = fs.existsSync(path.resolve('backend/src/tests/excelSyncWorkerChild.ts'))
+    ? path.resolve('backend/src/tests/excelSyncWorkerChild.ts')
+    : path.resolve('src/tests/excelSyncWorkerChild.ts');
   process.chdir(tmp);
 
   // ── Unit-level checks ───────────────────────────────────────────────────────
@@ -403,14 +406,15 @@ async function main() {
     const big = [...current, ...makeEmployees(200, 500)].map((e) => ({ ...e, email: e.email }));
     const res = await enqueueJob({ buffer: await xlsx(big), fileName: 'xs-test-interrupt.xlsx', trigger: 'UPLOAD', actor: ADMIN });
     // Run the worker in a separate process and kill it once the first chunk is committed.
-    const child = spawn(process.execPath, [...process.execArgv, childScript], {
-      cwd: tmp, env: { ...process.env }, stdio: 'ignore',
+    const child = spawn(process.execPath, ['--import', 'tsx', childScript], {
+      cwd: repoRoot, env: { ...process.env }, stdio: 'ignore',
     });
     let progressed = false;
-    for (let i = 0; i < 600 && !progressed; i++) {
-      await new Promise((r) => setTimeout(r, 100));
+    for (let i = 0; i < 2000 && !progressed; i++) {
+      await new Promise((r) => setTimeout(r, 15));
       const j = await lastJob(res.job.job_ref);
       progressed = Number(j?.progress_chunk || 0) >= 1 && j.status === 'RUNNING';
+      if (j && j.status === 'COMPLETED') break;
     }
     child.kill('SIGKILL');
     assert.ok(progressed, 'the child worker committed at least one chunk');

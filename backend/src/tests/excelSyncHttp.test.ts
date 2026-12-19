@@ -22,7 +22,7 @@ import path from 'node:path';
 import ExcelJS from 'exceljs';
 import sharp from 'sharp';
 import { io as ioClient, type Socket } from 'socket.io-client';
-import { pool } from '../nativeDb.js';
+import { getTableColumns, pool } from '../nativeDb.js';
 import { exec, q, q1 } from '../services/excelSync/db.js';
 import { issueAccessToken } from '../services/tokenService.js';
 
@@ -71,8 +71,7 @@ async function call(who: Who | null, method: string, path: string, body?: any, h
 }
 
 async function columns(table: string): Promise<Set<string>> {
-  const rows = await q<any>(`SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?`, [table]);
-  return new Set(rows.map((r) => r.c));
+  return getTableColumns(table, pool);
 }
 
 async function createUsers(locationId: string) {

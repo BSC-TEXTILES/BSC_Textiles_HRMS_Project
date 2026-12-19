@@ -46,8 +46,10 @@ import { setupOrganizationHubs } from './scripts/setupOrganizationHubs.js';
 import { setupDesignationsSchema } from './scripts/setupDesignationsTable.js';
 import { ensureEmployeeImportSchema } from './scripts/setupEmployeeImportSchema.js';
 import { ensureExcelSyncSchema } from './scripts/setupExcelSyncSchema.js';
+import { ensureEsslAgentSchema } from './scripts/setupEsslAgentSchema.js';
 import { startExcelSyncWorker, stopExcelSyncWorker } from './services/excelSync/worker.js';
 import { canJoinExcelSyncRoom } from './services/excelSync/socketAccess.js';
+import { canJoinEsslIntegrationRoom } from './services/esslAgent/socketAccess.js';
 import { setupPayrollSchema } from './scripts/setupPayrollSchema.js';
 import { setupLateFines } from './scripts/setupLateFines.js';
 import { setupRetailOperations } from './scripts/setupRetailOperations.js';
@@ -336,6 +338,15 @@ io.on('connection', (socket) => {
   });
 
   // Excel Management live progress: membership is decided server-side from the user's role.
+  // eSSL Biometric Integration live updates: role checked server-side.
+  socket.on('join:essl-integration', async () => {
+    try {
+      if (userId && (await canJoinEsslIntegrationRoom(userId))) socket.join('essl-integration');
+    } catch {
+      /* not joined */
+    }
+  });
+
   socket.on('join:excel-sync', async () => {
     try {
       if (userId && (await canJoinExcelSyncRoom(userId))) socket.join('excel-sync');
@@ -397,6 +408,8 @@ if (!process.env.VERCEL) {
         ...(isSqliteDev ? [] : [{ name: 'ensureEmployeeImportSchema', run: () => ensureEmployeeImportSchema() }]),
         // Excel Management: additive schema for MySQL and SQLite alike.
         { name: 'ensureExcelSyncSchema', run: () => ensureExcelSyncSchema() },
+        // eSSL Windows sync service tables: additive, MySQL and SQLite alike.
+        { name: 'ensureEsslAgentSchema', run: () => ensureEsslAgentSchema() },
         ...(isSqliteDev ? [] : [{ name: 'setupPayrollSchema', run: () => setupPayrollSchema() }]),
         ...(isSqliteDev ? [] : [{ name: 'setupLateFines', run: () => setupLateFines({ schemaOnly }) }]),
         ...(isSqliteDev ? [] : [{ name: 'setupRetailOperations', run: () => setupRetailOperations({ schemaOnly }) }]),

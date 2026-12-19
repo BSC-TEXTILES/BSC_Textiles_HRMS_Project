@@ -171,9 +171,16 @@ export async function findExactCandidates(normalizedId: string): Promise<Identit
     [normalizedId, normalizedId]
   );
 
+  // Tier 1: the employee's own biometric device id; tier 2: the HRMS employee
+  // id; tier 3: the verified mapping table (see resolveEmployeeIdentity).
+  const stripZeros = (v: unknown) => String(v ?? '').trim().replace(/^0+/, '');
   return [
-    ...mappingRows.map((r: any) => ({ ...r, matchRule: 'EXACT_FULL' as const })),
-    ...employeeRows.map((r: any) => ({ ...r, matchRule: 'EXACT_FULL' as const })),
+    ...employeeRows.map((r: any) => ({
+      ...r,
+      matchRule: 'EXACT_FULL' as const,
+      tier: (stripZeros(r.deviceUserId) === normalizedId ? 1 : 2) as 1 | 2,
+    })),
+    ...mappingRows.map((r: any) => ({ ...r, matchRule: 'EXACT_FULL' as const, tier: 3 as const })),
   ];
 }
 

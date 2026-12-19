@@ -935,11 +935,24 @@ export class EsslSqlServerService {
       try {
         await ensureEsslSqlSchema();
         const [rows]: any = await pool.query(
-          `SELECT id, syncIntervalSeconds, lastSyncAt FROM essl_sql_connections
+          `SELECT id, locationCode, syncIntervalSeconds, lastSyncAt FROM essl_sql_connections
            WHERE isActive = 1 AND autoSyncEnabled = 1`
         );
+        const agentLocations = await this.activeAgentLocations();
         const now = Date.now();
         for (const r of rows || []) {
+          // An enrolled BSC HRMS Biometric Sync service owns this location. It
+          // reads the same SQL Server; polling here too would ingest the same
+          // punches under a different device serial and defeat de-duplication.
+          const loc = r.locationCode ? String(r.locationCode).toUpperCase() : null;
+          if (agentLocations.size > 0 && (loc === null || agentLocations.has(loc))) {
+            if (!this.supersededLogged.has(r.id)) {
+              this.supersededLogged.add(r.id);
+              console.log(`[essl-sql] Connection ${r.id} (${loc || 'no location'}) skipped: handled by the Windows sync service`);
+            }
+            continue;
+          }
+          this.supersededLogged.delete(r.id);
           const intervalMs = Math.max(15, Number(r.syncIntervalSeconds || 60)) * 1000;
           const lastMs = r.lastSyncAt ? new Date(r.lastSyncAt).getTime() : 0;
           if (now - lastMs >= intervalMs) {
@@ -950,6 +963,21 @@ export class EsslSqlServerService {
         // Ignore transient DB errors during polling
       }
     }, 15_000);
+  }
+
+  private static supersededLogged = new Set<string>();
+
+  /** Locations owned by an enrolled (ACTIVE) sync agent. Empty if the agent tables do not exist yet. */
+  private static async activeAgentLocations(): Promise<Set<string>> {
+    try {
+      const [rows]: any = await pool.query(
+        `SELECT DISTINCT location_code FROM essl_sync_agent WHERE status = 'ACTIVE'`
+      );
+      return new Set((rows || []).map((r: any) => String(r.location_code).toUpperCase()));
+    } catch (err: any) {
+      if (/no such table|doesn't exist|ER_NO_SUCH_TABLE/i.test(String(err?.message || err?.code))) return new Set();
+      throw err;
+    }
   }
 
   public static stopAutoSyncWorker(): void {

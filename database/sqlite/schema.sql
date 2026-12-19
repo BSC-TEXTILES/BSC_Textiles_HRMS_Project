@@ -519,8 +519,10 @@ CREATE TABLE IF NOT EXISTS refresh_token (
 CREATE TABLE IF NOT EXISTS jwt_signing_key (
   kid TEXT PRIMARY KEY,
   algorithm TEXT NOT NULL,
-  privateKey TEXT NOT NULL,
-  publicKey TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active',
+  activatedAt TEXT,
+  privateKeyPem TEXT NOT NULL,
+  publicKeyPem TEXT NOT NULL,
   isActive INTEGER NOT NULL DEFAULT 1,
   expiresAt TEXT,
   createdAt TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))

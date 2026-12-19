@@ -1,0 +1,34 @@
+BSC HRMS Biometric Sync — third-party components
+=================================================
+
+This product includes the following open-source components. Their licence
+texts are in the "licenses" folder of the installation directory.
+
+Node.js runtime (embedded as a single executable application)
+  Licence: MIT and the licences of bundled dependencies — licenses\Node.js-LICENSE.txt
+  https://nodejs.org
+
+WinSW — Windows Service Wrapper 2.12.0 (shipped as BSCHRMSBiometricSync.exe)
+  Licence: MIT — licenses\WinSW-LICENSE.txt
+  https://github.com/winsw/winsw
+
+mssql (node-mssql) — Microsoft SQL Server client for Node.js
+  Licence: MIT — licenses\mssql-LICENSE.txt
+  https://github.com/tediousjs/node-mssql
+
+tedious — TDS protocol implementation for Microsoft SQL Server
+  Licence: MIT — licenses\tedious-LICENSE.txt
+  https://github.com/tediousjs/tedious
+
+Other packages bundled with the above are listed in
+licenses\bundled-third-party-notices.txt.
+
+Microsoft SQL Server
+--------------------
+This product does not include, install or redistribute any Microsoft SQL
+Server software, drivers or client libraries, and installing it grants no
+Microsoft licence of any kind. It connects to an existing SQL Server that the
+customer has licensed separately, using the documented TDS network protocol.
+Use of that SQL Server remains subject to the customer's own Microsoft licence
+(including any client-access licensing that applies to the connecting
+account).

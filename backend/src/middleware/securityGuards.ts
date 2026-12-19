@@ -296,6 +296,32 @@ export const admsRateLimit = limiter({
   autoBlock: true,
 });
 
+/**
+ * eSSL Windows sync service traffic. One agent polls every 5–15 s and uploads
+ * in batches, so 300 requests a minute per address is several times its
+ * normal rate while still capping a stolen token's throughput.
+ */
+export const esslAgentRateLimit = limiter({
+  name: 'essl-agent',
+  limit: 300,
+  windowMs: 60 * 1000,
+  sensitive: false,
+  autoBlock: true,
+});
+
+/**
+ * eSSL sync agent enrollment is unauthenticated (the one-time code is the
+ * credential), so it gets a tight bucket: guessing an 80-bit code is already
+ * infeasible, this keeps it that way and keeps the endpoint quiet.
+ */
+export const esslEnrollRateLimit = limiter({
+  name: 'essl-enroll',
+  limit: 10,
+  windowMs: 10 * 60 * 1000,
+  sensitive: true,
+  autoBlock: true,
+});
+
 /** Drops every stored window, used by the Admin "clear limiter state" action. */
 export async function resetRateLimitState(): Promise<number> {
   return storeDeleteByPrefix(KEY_PREFIX.rateLimit);
