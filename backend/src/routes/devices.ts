@@ -45,6 +45,7 @@ import {
   listDeviceConfigs,
 } from '../services/biometric/settings.js';
 import { deviceIntegrationConfig } from '../config/deviceConfig.js';
+import { buildConnectorInstallerZip } from '../services/biometric/connectorPackage.js';
 import {
   listUnmappedPunches,
   assignUnmappedPunch,
@@ -1759,6 +1760,27 @@ router.post('/heartbeat', async (req: AuthRequest, res) => {
   if (!sn) return res.status(400).json({ error: 'serialNumber is required' });
   const result = await recordDeviceHeartbeat(sn, req.ip);
   res.json({ success: Boolean(result.deviceId), ...result });
+});
+
+router.get('/connector-installer', authorize('EDIT'), async (req: AuthRequest, res) => {
+  try {
+    const locationCode = String(req.query.locationCode || req.user?.locationId || 'ALL').toUpperCase();
+    const proto = (req.headers['x-forwarded-proto'] as string)?.split(',')[0]?.trim() || req.protocol || 'https';
+    const host = (req.headers['x-forwarded-host'] as string) || req.get('host') || 'hrms.bsctextiles.in';
+    const cloudApiUrl = `${proto}://${host}/api`;
+    const zipBuffer = await buildConnectorInstallerZip({
+      cloudApiUrl,
+      connectorKey: CONNECTOR_KEY || '',
+      locationCode,
+    });
+    const safeLoc = locationCode.replace(/[^A-Z0-9_-]/g, '') || 'ALL';
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="BSC-Textiles-eSSL-Connector-${safeLoc}.zip"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(zipBuffer);
+  } catch (err: any) {
+    res.status(500).json({ error: 'Failed to build connector installer', message: err?.message });
+  }
 });
 
 export default router;

@@ -473,6 +473,7 @@ router.get('/punch-history', async (req: AuthRequest, res: Response) => {
        LEFT JOIN biometric_employee_mappings bem ON bem.enrollmentNumber = brp.enrollmentNumber AND bem.status = 'ACTIVE'
        LEFT JOIN employee e ON COALESCE(att.employeeId, bem.employeeId) = e.id
        LEFT JOIN location l ON e.locationId = l.id
+       LEFT JOIN department d ON e.departmentId = d.id
        WHERE ${conditions.join(' AND ')}
        ORDER BY brp.punchTime DESC
        LIMIT ?`,

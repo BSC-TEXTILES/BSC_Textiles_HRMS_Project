@@ -180,6 +180,7 @@ class SqliteEngine {
       if (empCols.length > 0) {
         if (!empCols.includes('firstName')) this.db!.exec(`ALTER TABLE "employee" ADD COLUMN "firstName" TEXT`);
         if (!empCols.includes('lastName')) this.db!.exec(`ALTER TABLE "employee" ADD COLUMN "lastName" TEXT`);
+        if (!empCols.includes('reportingManager')) this.db!.exec(`ALTER TABLE "employee" ADD COLUMN "reportingManager" TEXT`);
       }
       // Ensure `jwt_signing_key` has modern schema (status, activatedAt, publicKeyPem, privateKeyPem)
       const jwtCols = (this.db!.prepare('PRAGMA table_info("jwt_signing_key")').all() as Array<{ name: string }>).map((c) => c.name);
@@ -325,8 +326,28 @@ class SqliteEngine {
         this.db!.exec(`ALTER TABLE "biometric_devices" ADD COLUMN "lastSeenAt" TEXT`);
       }
       const brpCols = (this.db!.prepare('PRAGMA table_info("biometric_raw_punches")').all() as Array<{ name: string }>).map((c) => c.name);
-      if (brpCols.length > 0 && !brpCols.includes('isProcessed')) {
-        this.db!.exec(`ALTER TABLE "biometric_raw_punches" ADD COLUMN "isProcessed" INTEGER NOT NULL DEFAULT 1`);
+      if (brpCols.length > 0) {
+        if (!brpCols.includes('isProcessed')) this.db!.exec(`ALTER TABLE "biometric_raw_punches" ADD COLUMN "isProcessed" INTEGER NOT NULL DEFAULT 1`);
+        if (!brpCols.includes('mappingStatus')) this.db!.exec(`ALTER TABLE "biometric_raw_punches" ADD COLUMN "mappingStatus" TEXT DEFAULT 'MAPPED'`);
+        if (!brpCols.includes('source')) this.db!.exec(`ALTER TABLE "biometric_raw_punches" ADD COLUMN "source" TEXT DEFAULT 'ADMS_PUSH'`);
+      }
+      const attCols = (this.db!.prepare('PRAGMA table_info("attendance")').all() as Array<{ name: string }>).map((c) => c.name);
+      if (attCols.length > 0) {
+        const missingAttCols: Array<[string, string]> = [
+          ['actualLogin', 'TEXT'],
+          ['actualLogout', 'TEXT'],
+          ['scheduledLogin', 'TEXT'],
+          ['scheduledLogout', 'TEXT'],
+          ['lateLoginSeconds', 'INTEGER NOT NULL DEFAULT 0'],
+          ['earlyLogoutSeconds', 'INTEGER NOT NULL DEFAULT 0'],
+          ['overtimeSeconds', 'INTEGER NOT NULL DEFAULT 0'],
+          ['totalWorkingSeconds', 'INTEGER NOT NULL DEFAULT 0'],
+          ['effectiveWorkingSeconds', 'INTEGER NOT NULL DEFAULT 0'],
+          ['shiftId', 'TEXT'],
+        ];
+        for (const [col, def] of missingAttCols) {
+          if (!attCols.includes(col)) this.db!.exec(`ALTER TABLE "attendance" ADD COLUMN "${col}" ${def}`);
+        }
       }
       // Ensure `employeesellingpoint` table exists for employee directory joins
       this.db!.exec(`
@@ -413,6 +434,8 @@ class SqliteEngine {
     s = s.replace(/\bCURDATE\(\)/gi, "date('now', 'localtime')");
 
     // CURRENT_TIMESTAMP(3) -> CURRENT_TIMESTAMP
+    s = s.replace(/\bON\s+UPDATE\s+CURRENT_TIMESTAMP\(\d*\)/gi, '');
+    s = s.replace(/\bON\s+UPDATE\s+CURRENT_TIMESTAMP\b/gi, '');
     s = s.replace(/\bCURRENT_TIMESTAMP\(\d*\)/gi, 'CURRENT_TIMESTAMP');
 
     // MySQL LIMIT offset, count -> SQLite LIMIT count OFFSET offset

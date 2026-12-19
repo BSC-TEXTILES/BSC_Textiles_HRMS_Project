@@ -455,6 +455,7 @@ export default function BiometricDeviceConsole() {
   const [davDownloadingCsv, setDavDownloadingCsv] = useState(false);
   const [davDownloadingXlsx, setDavDownloadingXlsx] = useState(false);
   const [davPullingLogs, setDavPullingLogs] = useState(false);
+  const [downloadingInstaller, setDownloadingInstaller] = useState(false);
   const [syncingClockId, setSyncingClockId] = useState<string | null>(null);
   const [syncingDeviceId, setSyncingDeviceId] = useState<string | null>(null);
   const [davSearchQuery, setDavSearchQuery] = useState('');
@@ -516,6 +517,30 @@ export default function BiometricDeviceConsole() {
       console.warn('device status poll failed', err?.message);
     }
   }, []);
+
+  const downloadConnectorInstaller = async () => {
+    setDownloadingInstaller(true);
+    try {
+      const res = await api.get('/devices/connector-installer', {
+        params: { locationCode: location || 'ALL' },
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], { type: 'application/zip' });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `BSC-Textiles-eSSL-Connector-${location || 'ALL'}.zip`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      toast.success('Downloaded Windows Connector! Extract ZIP & double-click install-connector.bat on your showroom PC.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Could not download connector installer');
+    } finally {
+      setDownloadingInstaller(false);
+    }
+  };
 
   const fetchDevices = useCallback(async () => {
     setLoading(true);
@@ -1317,6 +1342,15 @@ export default function BiometricDeviceConsole() {
             <Button variant="outline" onClick={refreshActiveTab} loading={loading}>
               <RefreshCw className="w-4 h-4 mr-1" /> Refresh
             </Button>
+            <Button
+              variant="outline"
+              onClick={downloadConnectorInstaller}
+              loading={downloadingInstaller}
+              className="border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+              title="Download & install the Windows background service to sync local eSSL devices, users, and punches automatically"
+            >
+              <Download className="w-4 h-4 mr-1" /> Install Local Software
+            </Button>
             <Button className="bg-[#0058be] text-white" onClick={() => openSettings()}>
               Add terminal
             </Button>
@@ -1406,15 +1440,26 @@ export default function BiometricDeviceConsole() {
         )}
 
         {!anyConnected && statuses.length > 0 && (
-          <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/30 dark:border-red-800 p-4 flex items-start gap-3">
-            <WifiOff className="w-5 h-5 text-red-600 mt-0.5" />
-            <div>
-              <p className="font-medium text-red-800 dark:text-red-200">Device disconnected</p>
-              <p className="text-sm text-red-700 dark:text-red-300">
-                No terminal has been heard from in the last {heartbeatTimeout} seconds. Attendance keeps
-                accumulating on the device and will back-fill automatically when it is reachable again.
-              </p>
+          <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-900/30 dark:border-red-800 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <WifiOff className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
+              <div>
+                <p className="font-medium text-red-800 dark:text-red-200">Device disconnected</p>
+                <p className="text-sm text-red-700 dark:text-red-300">
+                  No terminal has been heard from in the last {heartbeatTimeout} seconds. Install the local
+                  Windows Connector software on your showroom PC to sync terminals, users, and punches automatically.
+                </p>
+              </div>
             </div>
+            <Button
+              size="sm"
+              onClick={downloadConnectorInstaller}
+              loading={downloadingInstaller}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs px-3.5 py-2 rounded-lg shrink-0 flex items-center gap-1.5 shadow-sm"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Install Software (.zip)
+            </Button>
           </div>
         )}
 

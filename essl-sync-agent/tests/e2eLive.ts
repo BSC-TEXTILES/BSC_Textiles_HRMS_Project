@@ -8,7 +8,7 @@
  * NEVER point this at production: it creates employees and attendance.
  *
  *   E2E_API=http://127.0.0.1:4000/api \
- *   E2E_DATABASE_URL=mysql://user:pass@127.0.0.1:3399/bsc_hrms_e2e \
+ *   E2E_DATABASE_URL=mysql://user:<MYSQL_PASSWORD>@127.0.0.1:3399/bsc_hrms_e2e \
  *   E2E_ADMIN_EMAIL=admin@bsctextiles.com E2E_ADMIN_PASSWORD=... \
  *   E2E_EMPLOYEE_EMAIL=rbac.employee@bsctextiles.com E2E_EMPLOYEE_PASSWORD=... \
  *   npx tsx tests/e2eLive.ts

@@ -71,6 +71,8 @@ let devices: RemoteDevice[] = [];
 let lastRegistryError: string | null = null;
 const nextAllowedPollAt = new Map<string, number>();
 const lastWatermark = new Map<string, number>();
+const lastUserSyncAt = new Map<string, number>();
+const USER_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 let totalForwarded = 0;
 let totalPulled = 0;
@@ -198,6 +200,27 @@ async function pollDevice(device: RemoteDevice): Promise<void> {
     }).catch(() => {});
 
     const records = await client.getAttendanceRecords();
+
+    // Sync enrolled terminal users to the website on startup and every 5 minutes
+    const nowMs = Date.now();
+    if (nowMs - (lastUserSyncAt.get(device.serialNumber) ?? 0) >= USER_SYNC_INTERVAL_MS) {
+      try {
+        const users = await client.getDeviceUsers();
+        if (users.length > 0) {
+          const userRes = await apiFetch('/devices/ingest-users', {
+            method: 'POST',
+            body: JSON.stringify({ serialNumber: device.serialNumber, users }),
+          });
+          if (userRes.ok) {
+            lastUserSyncAt.set(device.serialNumber, nowMs);
+            log('synced terminal users', { device: device.serialNumber, count: users.length });
+          }
+        }
+      } catch {
+        // Non-fatal: attendance records still proceed
+      }
+    }
+
     await client.disconnect();
 
     const watermark = lastWatermark.get(device.serialNumber) ?? 0;
@@ -302,6 +325,44 @@ async function pollLocalSqlServer(): Promise<void> {
       },
     });
     await mssqlPool.connect();
+
+    // Send live heartbeats for showroom devices bridged by local SQL Server
+    for (const dev of devices) {
+      apiFetch('/devices/heartbeat', {
+        method: 'POST',
+        body: JSON.stringify({ serialNumber: dev.serialNumber }),
+      }).catch(() => {});
+    }
+
+    // Periodically sync SQL Server Employees master -> website device user registry
+    const sqlUserSyncKey = `sql:${host}:${database}`;
+    if (Date.now() - (lastUserSyncAt.get(sqlUserSyncKey) ?? 0) >= USER_SYNC_INTERVAL_MS) {
+      try {
+        const empTable = sanitizeSqlIdentifier(process.env.ESSL_SQL_EMP_TABLE || 'dbo.Employees', 'empTable');
+        const empRes = await mssqlPool.request().query(
+          `SELECT TOP (5000) EmployeeCode AS enrollmentNumber, EmployeeName AS name FROM ${empTable} WHERE EmployeeCode IS NOT NULL`
+        );
+        const empUsers = (empRes.recordset || [])
+          .filter((u: any) => String(u.enrollmentNumber || '').trim())
+          .map((u: any) => ({
+            enrollmentNumber: String(u.enrollmentNumber).trim(),
+            name: String(u.name || '').trim() || undefined,
+          }));
+        const targetSn = devices[0]?.serialNumber || process.env.BIOMETRIC_DEV1_SERIAL || 'ESSL-SQL-01';
+        if (empUsers.length > 0) {
+          const pushRes = await apiFetch('/devices/ingest-users', {
+            method: 'POST',
+            body: JSON.stringify({ serialNumber: targetSn, users: empUsers }),
+          });
+          if (pushRes.ok) {
+            lastUserSyncAt.set(sqlUserSyncKey, Date.now());
+            log('synced SQL Server employees to website', { count: empUsers.length });
+          }
+        }
+      } catch {
+        // Optional: Employees table may have custom schema
+      }
+    }
 
     const staticTable = (process.env.ESSL_SQL_ATTENDANCE_TABLE || '').trim();
     const pattern = (process.env.ESSL_SQL_MONTHLY_TABLE_PATTERN || 'DeviceLogs_{M}_{YYYY}').trim();
